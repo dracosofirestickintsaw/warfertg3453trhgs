@@ -747,12 +747,30 @@ function Library:MakeDraggable(Handle)
         end)
     end)
 
+    local function StopDrag()
+        Dragging = false
+
+        if Ended then
+            Ended:Disconnect()
+            Ended = nil
+        end
+    end
+
+    Library:Connect(UserInputService.WindowFocusReleased, StopDrag)
+
     Library:Connect(UserInputService.InputChanged, function(Input)
         if not Dragging then
             return
         end
 
         if Input.UserInputType ~= Enum.UserInputType.MouseMovement and Input.UserInputType ~= Enum.UserInputType.Touch then
+            return
+        end
+
+        -- A release that happened outside the game window never reaches us, so stop
+        -- as soon as the button is no longer held instead of following the mouse.
+        if Input.UserInputType == Enum.UserInputType.MouseMovement and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+            StopDrag()
             return
         end
 
@@ -2027,6 +2045,13 @@ function Library:Window(Params)
 
     local function UpdateScale()
         local Viewport = workspace.CurrentCamera.ViewportSize
+
+        -- A minimised or still-loading game reports a tiny viewport; clamping to it
+        -- would throw the window into the top left corner and leave it there.
+        if Viewport.X < 200 or Viewport.Y < 150 then
+            return
+        end
+
         local FitX = (Viewport.X * 0.94) / WindowWidth
         local FitY = (Viewport.Y * 0.9) / WindowHeight
         local Scale = math.clamp(math.min(FitX, FitY), 0.45, 1)
@@ -3928,10 +3953,11 @@ function Library:Toggle(Params)
     Element.Value = Params.Default or false
     Element.Flag = Flag
 
+    -- The name may run up to the switch; it shrinks again when a colorpicker or keybind is added.
     local Text = MakeText({
         Parent = Element.Row.Instance,
         Pos = UDim2.fromOffset(10, 0),
-        Size = UDim2.fromOffset(SectionWidth - 80, 24),
+        Size = UDim2.fromOffset(SectionWidth - 52, 24),
         Text = Name,
         TextSize = 15,
         Color = "InactiveText",
@@ -4007,6 +4033,20 @@ function Library:Toggle(Params)
     Element.Knob = Knob
     Element.Hit = Hit
     Element.Slot = SectionWidth - 42
+
+    local PlaceAdorns = Element.LayoutAdorns
+
+    function Element:LayoutAdorns()
+        PlaceAdorns(self)
+
+        local Right = Element.Slot
+
+        for Index = 1, #Element.Adorn do
+            Right = Right - Element.Adorn[Index].Width - 5
+        end
+
+        Text.Instance.Size = UDim2.fromOffset(math.max(Right - 10, 40), 24)
+    end
 
     function Element:Visual()
         GlowGradient.Instance.Color = Element.Value and Library:AccentHoverSequence() or Library:HoverSequence()
