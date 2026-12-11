@@ -1285,7 +1285,7 @@
                     ScrollBarImageColor3 = rgb(44, 44, 46);
                     Active = true;
                     AutomaticCanvasSize = Enum.AutomaticSize.Y;
-                    ScrollBarThickness = 2;
+                    ScrollBarThickness = 0; -- Lunaris: sections never scroll, and their 2 pixel bar showed as a line down the right side
                     ScrollingEnabled = false; -- Lunaris: the section fits its elements, so the column scrolls instead
                     Parent = items[ "inline" ];
                     Name = "\0";
@@ -1321,9 +1321,11 @@
                     Parent = items[ "elements" ]
                 });
 
-                -- Lunaris: header (35) + top gap (10) + elements + bottom gap, so nothing is left empty
+                -- Lunaris: header (35) + top gap (10) + elements + bottom gap. The elements frame ends
+                -- with 15 pixels of padding, so +42 leaves the same 10 pixel gap under the last element
+                -- as above the first one.
                 local function fit_height()
-                    items[ "outline" ].Size = dim2(0, 0, 0, math.ceil(items[ "elements" ].AbsoluteSize.Y) + 52)
+                    items[ "outline" ].Size = dim2(0, 0, 0, math.ceil(items[ "elements" ].AbsoluteSize.Y) + 42)
                 end
 
                 items[ "elements" ]:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit_height)
@@ -1486,7 +1488,7 @@
                 function cfg.toggle_section(bool) -- Lunaris: Reptillian's toggle speed (Quart Out)
                     library:tween(items[ "toggle" ], {BackgroundColor3 = bool and themes.preset.accent or rgb(58, 58, 62)})
                     library:tween(items[ "toggle_outline" ], {BackgroundColor3 = bool and themes.preset.accent or rgb(50, 50, 50)})
-                    library:tween(items[ "toggle_circle" ], {BackgroundColor3 = bool and rgb(255, 255, 255) or rgb(86, 86, 88), Position = bool and dim2(1, -14, 0, 2) or dim2(0, 2, 0, 2)})
+                    library:tween(items[ "toggle_circle" ], {BackgroundColor3 = bool and rgb(255, 255, 255) or rgb(86, 86, 88), Position = bool and dim2(0, 20, 0, 2) or dim2(0, 2, 0, 2)}) -- Lunaris: pixel positions, like the toggles
                     library:tween(items[ "fade" ], {BackgroundTransparency = bool and 1 or 0.8})
                 end
             end 
@@ -1694,7 +1696,7 @@
                         items[ "circle" ] = library:create( "Frame" , {
                             Parent = items[ "inline" ];
                             Name = "\0";
-                            Position = dim2(1, -14, 0, 2);
+                            Position = dim2(0, 20, 0, 2); -- Lunaris: pixel positions only (see cfg.set)
                             BorderColor3 = rgb(0, 0, 0);
                             Size = dim2(0, 12, 0, 12);
                             BorderSizePixel = 0;
@@ -1719,7 +1721,10 @@
                 else -- Lunaris: Reptillian's toggle speed (Quart Out), so the switch moves straight away
                     library:tween(items[ "toggle_button" ], {BackgroundColor3 = bool and themes.preset.accent or rgb(58, 58, 62)})
                     library:tween(items[ "inline" ], {BackgroundColor3 = bool and themes.preset.accent or rgb(50, 50, 50)})
-                    library:tween(items[ "circle" ], {BackgroundColor3 = bool and rgb(255, 255, 255) or rgb(86, 86, 88), Position = bool and dim2(1, -14, 0, 2) or dim2(0, 2, 0, 2)})
+                    -- Lunaris: the knob moves between two pixel positions (20 is the right end of the
+                    -- 34 pixel track). A tween from a scale position to an offset one rounds the offset
+                    -- every frame, so the knob stepped back, stopped and then jumped to the end.
+                    library:tween(items[ "circle" ], {BackgroundColor3 = bool and rgb(255, 255, 255) or rgb(86, 86, 88), Position = bool and dim2(0, 20, 0, 2) or dim2(0, 2, 0, 2)})
                 end
 
                 cfg.callback(bool)
@@ -1986,7 +1991,7 @@
             return setmetatable(cfg, library)
         end 
 
-        function library:dropdown(options) 
+        function library:dropdown(options)
             local cfg = {
                 name = options.name or nil;
                 info = options.info or nil;
@@ -1996,15 +2001,14 @@
                 multi = options.multi or false;
                 scrolling = options.scrolling or false;
 
-                width = options.width or 150;
-                searchbar = options.searchbarenabled or options.SearchBarEnabled or options.searchbar or options.Searchbar or false; -- Lunaris: a search bar at the top of the open list
-                max_size = options.max_size or options.maxsize or options.MaxSize or 196; -- Lunaris: the open list scrolls past this height
+                width = options.width or 150; -- Lunaris: kept for old scripts; the box is as wide as the section now (Reptillian)
+                searchbar = not (options.searchbarenabled == false or options.SearchBarEnabled == false or options.searchbar == false or options.Searchbar == false); -- Lunaris: Reptillian's "Search.." box is always at the top of the open list
+                max_size = options.max_size or options.maxsize or options.MaxSize or 120; -- Lunaris: Reptillian's list height (MaxSize 120)
 
                 -- Ignore these
                 open = false;
                 option_instances = {};
-                option_slots = {};
-                option_shown = {};
+                rows = {};
                 multi_items = {};
                 ignore = options.ignore or false;
                 items = {};
@@ -2015,7 +2019,11 @@
             cfg.default = options.default or (cfg.multi and {cfg.options[1]}) or cfg.options[1] or "None"
             flags[cfg.flag] = cfg.default
 
-            local items = cfg.items; do 
+            -- Lunaris: Reptillian's dropdown, 1:1: the name, the box under it (30 pixels, 51 in all)
+            -- showing the pick or "..." with an arrow, and a list of rows with check boxes
+            local colors = library.option_colors
+
+            local items = cfg.items; do
                 -- Element
                     items[ "dropdown_object" ] = library:create( "TextButton" , {
                         FontFace = fonts.small;
@@ -2025,13 +2033,13 @@
                         Parent = self.items[ "elements" ];
                         Name = "\0";
                         BackgroundTransparency = 1;
-                        Size = dim2(1, 0, 0, 0);
+                        Size = dim2(1, 0, 0, 51);
                         BorderSizePixel = 0;
                         AutomaticSize = Enum.AutomaticSize.Y;
                         TextSize = 14;
                         BackgroundColor3 = rgb(255, 255, 255)
                     });
-                    
+
                     items[ "name" ] = library:create( "TextLabel" , {
                         FontFace = fonts.small;
                         TextColor3 = rgb(245, 245, 245);
@@ -2039,13 +2047,19 @@
                         Text = cfg.name or "";
                         Parent = items[ "dropdown_object" ];
                         Name = "\0";
-                        Size = dim2(1, 0, 0, 22); -- Lunaris: as tall as the bigger box, with the name in the middle
+                        Size = dim2(1, 0, 0, 0);
                         BackgroundTransparency = 1;
                         TextXAlignment = Enum.TextXAlignment.Left;
                         BorderSizePixel = 0;
-                        AutomaticSize = Enum.AutomaticSize.X;
+                        AutomaticSize = Enum.AutomaticSize.XY;
                         TextSize = 16;
                         BackgroundColor3 = rgb(255, 255, 255)
+                    });
+
+                    library:create( "UIPadding" , {
+                        Parent = items[ "name" ];
+                        PaddingRight = dim(0, 5);
+                        PaddingLeft = dim(0, 5)
                     });
 
                     if cfg.info then
@@ -2057,7 +2071,7 @@
                             Text = cfg.info;
                             Parent = items[ "dropdown_object" ];
                             Name = "\0";
-                            Position = dim2(0, 5, 0, 23);
+                            Position = dim2(0, 5, 0, 55);
                             Size = dim2(1, -10, 0, 0);
                             BackgroundTransparency = 1;
                             TextXAlignment = Enum.TextXAlignment.Left;
@@ -2066,24 +2080,20 @@
                             TextSize = 16;
                             BackgroundColor3 = rgb(255, 255, 255)
                         });
-                    end 
+                    end
 
-                    library:create( "UIPadding" , {
-                        Parent = items[ "name" ];
-                        PaddingRight = dim(0, 5);
-                        PaddingLeft = dim(0, 5)
-                    });
-                    
+                    -- colorpickers and keybinds added to a dropdown sit at the right of its name
                     items[ "right_components" ] = library:create( "Frame" , {
                         Parent = items[ "dropdown_object" ];
                         Name = "\0";
-                        Position = dim2(1, 0, 0, 0);
+                        BackgroundTransparency = 1;
+                        Position = dim2(1, -4, 0, 2);
                         BorderColor3 = rgb(0, 0, 0);
-                        Size = dim2(0, 0, 1, 0);
+                        Size = dim2(0, 0, 0, 16);
                         BorderSizePixel = 0;
                         BackgroundColor3 = rgb(255, 255, 255)
                     });
-                    
+
                     library:create( "UIListLayout" , {
                         FillDirection = Enum.FillDirection.Horizontal;
                         HorizontalAlignment = Enum.HorizontalAlignment.Right;
@@ -2091,161 +2101,133 @@
                         Padding = dim(0, 7);
                         SortOrder = Enum.SortOrder.LayoutOrder
                     });
-                    
+
+                    -- the box: an outline with the inside 1 pixel in, 4 pixels in from each side like the
+                    -- buttons and text boxes
                     items[ "dropdown" ] = library:create( "TextButton" , {
                         FontFace = fonts.small;
                         TextColor3 = rgb(0, 0, 0);
                         BorderColor3 = rgb(0, 0, 0);
                         Text = "";
                         AutoButtonColor = false;
-                        AnchorPoint = vec2(1, 0);
-                        Parent = items[ "right_components" ];
+                        Parent = items[ "dropdown_object" ];
                         Name = "\0";
-                        Position = dim2(1, 0, 0, 0);
-                        Size = dim2(0, cfg.width, 0, 22); -- Lunaris: a bigger box
+                        Position = dim2(0, 4, 0, 21);
+                        Size = dim2(1, -8, 0, 30);
                         BorderSizePixel = 0;
                         TextSize = 14;
-                        BackgroundColor3 = rgb(33, 33, 35)
+                        BackgroundColor3 = colors.outline
                     });
 
                     library:create( "UICorner" , {
                         Parent = items[ "dropdown" ];
+                        CornerRadius = dim(0, 4)
+                    });
+
+                    items[ "dropdown_inline" ] = library:create( "Frame" , {
+                        Parent = items[ "dropdown" ];
+                        Name = "\0";
+                        Position = dim2(0, 1, 0, 1);
+                        Size = dim2(1, -2, 1, -2);
+                        BorderColor3 = rgb(0, 0, 0);
+                        BorderSizePixel = 0;
+                        BackgroundColor3 = colors.background
+                    });
+
+                    library:create( "UICorner" , {
+                        Parent = items[ "dropdown_inline" ];
                         CornerRadius = dim(0, 4)
                     });
 
                     items[ "sub_text" ] = library:create( "TextLabel" , {
                         FontFace = fonts.small;
-                        TextColor3 = rgb(86, 86, 87);
+                        TextColor3 = colors.inactive;
                         BorderColor3 = rgb(0, 0, 0);
-                        Text = "awdawdawdawdawdawdawdaw";
-                        Parent = items[ "dropdown" ];
+                        Text = "...";
+                        Parent = items[ "dropdown_inline" ];
                         Name = "\0";
-                        Size = dim2(1, -16, 1, 0); -- Lunaris: fills the box; long text scrolls (library:marquee)
+                        AnchorPoint = vec2(0, 0.5);
+                        Position = dim2(0, 8, 0.5, 0);
                         BorderSizePixel = 0;
                         BackgroundTransparency = 1;
                         TextXAlignment = Enum.TextXAlignment.Left;
+                        AutomaticSize = Enum.AutomaticSize.XY;
                         TextSize = 14;
                         BackgroundColor3 = rgb(255, 255, 255)
                     });
 
-                    library:create( "UIPadding" , {
-                        Parent = items[ "sub_text" ];
-                        PaddingRight = dim(0, 4);
-                        PaddingLeft = dim(0, 7)
-                    });
-
                     items[ "indicator" ] = library:create( "ImageLabel" , {
-                        ImageColor3 = rgb(86, 86, 87);
+                        ImageColor3 = colors.inactive;
                         BorderColor3 = rgb(0, 0, 0);
-                        Parent = items[ "dropdown" ];
+                        Parent = items[ "dropdown_inline" ];
                         AnchorPoint = vec2(1, 0.5);
-                        Image = "rbxassetid://101025591575185";
+                        Image = "rbxassetid://73883327119089";
                         BackgroundTransparency = 1;
-                        Position = dim2(1, -6, 0.5, 0);
+                        Position = dim2(1, -8, 0.5, 0);
                         Name = "\0";
-                        Size = dim2(0, 12, 0, 12);
+                        Size = dim2(0, 16, 0, 16);
                         BorderSizePixel = 0;
                         BackgroundColor3 = rgb(255, 255, 255)
                     });
                 --
 
-                -- Element Holder
-                    items[ "dropdown_holder" ] = library:create( "Frame" , {
+                -- Element Holder: Reptillian's option list. A button, so clicks on it never reach
+                -- whatever is under it.
+                    items[ "dropdown_holder" ] = library:create( "TextButton" , {
+                        FontFace = fonts.small;
+                        TextColor3 = rgb(0, 0, 0);
                         BorderColor3 = rgb(0, 0, 0);
+                        Text = "";
+                        AutoButtonColor = false;
                         Parent = library[ "items" ];
                         Name = "\0";
                         Visible = false; -- Lunaris: library:popup shows it (Reptillian's slide and fade)
-                        BackgroundTransparency = 1;
                         Size = dim2(0, 0, 0, 0);
                         BorderSizePixel = 0;
-                        BackgroundColor3 = rgb(0, 0, 0);
+                        TextSize = 14;
+                        BackgroundColor3 = rgb(22, 22, 24);
                         ZIndex = 10;
-                    });
-
-                    items[ "outline" ] = library:create( "Frame" , {
-                        Parent = items[ "dropdown_holder" ];
-                        Size = dim2(1, 0, 1, 0);
-                        ClipsDescendants = true;
-                        BorderColor3 = rgb(0, 0, 0);
-                        BorderSizePixel = 0;
-                        BackgroundColor3 = rgb(33, 33, 35);
-                        ZIndex = 10;
-                    });
-
-                    library:create( "UIPadding" , {
-                        PaddingBottom = dim(0, 4);
-                        PaddingTop = dim(0, 4);
-                        PaddingLeft = dim(0, 4);
-                        PaddingRight = dim(0, 4);
-                        Parent = items[ "outline" ]
-                    });
-
-                    library:create( "UIListLayout" , {
-                        Parent = items[ "outline" ];
-                        Padding = dim(0, 4);
-                        SortOrder = Enum.SortOrder.LayoutOrder
                     });
 
                     library:create( "UICorner" , {
-                        Parent = items[ "outline" ];
-                        CornerRadius = dim(0, 4)
+                        Parent = items[ "dropdown_holder" ];
+                        CornerRadius = dim(0, 6)
                     });
 
-                    -- Lunaris: searchbarenabled = true puts a search bar above the options
+                    library:create( "UIStroke" , {
+                        Parent = items[ "dropdown_holder" ];
+                        Color = colors.outline;
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+                    });
+
+                    -- Lunaris: Reptillian's search box above the options (searchbarenabled = false leaves it out)
                     if cfg.searchbar then
-                        items[ "search" ] = library:create( "Frame" , {
-                            Parent = items[ "outline" ];
-                            Name = "\0";
-                            LayoutOrder = 0;
-                            Size = dim2(1, 0, 0, 24);
-                            BorderSizePixel = 0;
-                            BackgroundColor3 = rgb(25, 25, 29);
-                            ZIndex = 10;
-                        });
-
-                        library:create( "UICorner" , {
-                            Parent = items[ "search" ];
-                            CornerRadius = dim(0, 4)
-                        });
-
-                        library:create( "ImageLabel" , {
-                            Parent = items[ "search" ];
-                            Name = "\0";
-                            Image = "search";
-                            ImageColor3 = rgb(86, 86, 87);
-                            AnchorPoint = vec2(0, 0.5);
-                            Position = dim2(0, 7, 0.5, 0);
-                            Size = dim2(0, 13, 0, 13);
-                            BackgroundTransparency = 1;
-                            BorderSizePixel = 0;
-                            ZIndex = 10;
-                        });
-
                         items[ "search_input" ] = library:create( "TextBox" , {
-                            Parent = items[ "search" ];
+                            Parent = items[ "dropdown_holder" ];
                             Name = "\0";
                             FontFace = fonts.small;
                             Text = "";
-                            PlaceholderText = "Search...";
-                            PlaceholderColor3 = rgb(72, 72, 73);
-                            TextColor3 = rgb(245, 245, 245);
+                            PlaceholderText = "Search..";
+                            PlaceholderColor3 = colors.inactive;
+                            TextColor3 = colors.text;
                             TextXAlignment = Enum.TextXAlignment.Left;
+                            TextWrapped = true;
                             ClearTextOnFocus = false;
-                            ClipsDescendants = true;
                             BackgroundTransparency = 1;
                             BorderSizePixel = 0;
-                            Position = dim2(0, 26, 0, 0);
-                            Size = dim2(1, -32, 1, 0);
+                            Position = dim2(0, 10, 0, 7);
+                            Size = dim2(1, -20, 0, 20);
                             TextSize = 14;
                             ZIndex = 10;
                         });
                     end
 
                     items[ "options" ] = library:create( "ScrollingFrame" , {
-                        Parent = items[ "outline" ];
+                        Parent = items[ "dropdown_holder" ];
                         Name = "\0";
-                        LayoutOrder = 1;
-                        Size = dim2(1, 0, 1, cfg.searchbar and -28 or 0);
+                        Active = true;
+                        Position = dim2(0, 10, 0, cfg.searchbar and 35 or 10);
+                        Size = dim2(1, -20, 1, cfg.searchbar and -45 or -20);
                         BackgroundTransparency = 1;
                         BorderSizePixel = 0;
                         ScrollBarThickness = 2;
@@ -2267,35 +2249,19 @@
                 --
             end
 
-            -- Lunaris: Reptillian's option rows. Each option sits in a clipping slot that folds to
-            -- nothing when a search hides it (Exponential Out, 0.4 seconds).
-            local option_slot = 22
+            -- Lunaris: rows are 24 pixels (Reptillian's 18 pixel box and 6 pixel gap). Like Reptillian's,
+            -- the list opens max_size tall (120), and while a search is typed it is only as tall as the
+            -- rows left (40 pixels around them) up to max_size; the rows a search hides fold away
+            -- (Exponential Out, 0.4 seconds).
+            local option_slot = library.option_slot
+            local header = cfg.searchbar and 40 or 15
 
-            function cfg.fit_height(count)
-                local header = cfg.searchbar and 28 or 0
-
-                return min(8 + header + count * option_slot, cfg.max_size)
-            end
-
-            function cfg.option_visible(button, visible, instant)
-                local slot = cfg.option_slots[button]
-
-                if not slot or (cfg.option_shown[button] == visible and not instant) then
-                    return
+            function cfg.fit_height(count, query)
+                if (query or "") == "" then
+                    return cfg.max_size
                 end
 
-                cfg.option_shown[button] = visible
-
-                local size = dim2(1, 0, 0, visible and option_slot or 0)
-
-                if instant then
-                    slot.Size = size
-                    button.TextTransparency = visible and 0 or 1
-                    return
-                end
-
-                library:tween(slot, {Size = size}, Enum.EasingStyle.Exponential, 0.4)
-                library:tween(button, {TextTransparency = visible and 0 or 1}, Enum.EasingStyle.Exponential, 0.4)
+                return clamp(header + count * option_slot, header, cfg.max_size)
             end
 
             function cfg.search(query, instant)
@@ -2303,18 +2269,18 @@
 
                 local shown = 0
 
-                for _, button in cfg.option_instances do
-                    local visible = query == "" or string.find(string.lower(button.Text), query, 1, true) ~= nil
+                for _, row in cfg.rows do
+                    local visible = query == "" or string.find(string.lower(tostring(row.name)), query, 1, true) ~= nil
 
                     if visible then
                         shown += 1
                     end
 
-                    cfg.option_visible(button, visible, instant)
+                    row.set_shown(visible, instant)
                 end
 
                 local holder = items[ "dropdown_holder" ]
-                local size = dim_offset(items[ "dropdown" ].AbsoluteSize.X, cfg.fit_height(shown))
+                local size = dim_offset(items[ "dropdown" ].AbsoluteSize.X, cfg.fit_height(shown, query))
 
                 if instant then
                     items[ "options" ].CanvasPosition = Vector2.zero
@@ -2338,48 +2304,41 @@
                 end)
             end
 
+            local function is_selected(text)
+                local value = flags[cfg.flag]
+
+                return (type(value) == "table" and find(value, text) ~= nil) or value == text
+            end
+
+            -- clicking a row picks it; clicking the picked row again clears it, and the list stays
+            -- open until you click its box or anywhere else (Reptillian's OptionData:Set)
             function cfg.render_option(text)
-                local slot = library:create( "Frame" , { -- Lunaris: folds away when a search hides this option
-                    Parent = items[ "options" ];
-                    Name = "\0";
-                    BackgroundTransparency = 1;
-                    BorderSizePixel = 0;
-                    ClipsDescendants = true;
-                    Size = dim2(1, 0, 0, option_slot);
-                    ZIndex = 10;
-                });
+                local row = library:option_row(items[ "options" ], text, 10, function()
+                    return cfg.open
+                end)
 
-                local button = library:create( "TextButton" , {
-                    FontFace = fonts.small;
-                    TextColor3 = rgb(72, 72, 73);
-                    BorderColor3 = rgb(0, 0, 0);
-                    Text = text;
-                    Parent = slot;
-                    Name = "\0";
-                    AutoButtonColor = false;
-                    Size = dim2(1, 0, 0, option_slot);
-                    BackgroundTransparency = 1;
-                    TextXAlignment = Enum.TextXAlignment.Left;
-                    BorderSizePixel = 0;
-                    TextSize = 14;
-                    BackgroundColor3 = rgb(255, 255, 255);
-                    ZIndex = 10;
-                }); library:apply_theme(button, "accent", "TextColor3");
+                row.button.MouseButton1Down:Connect(function()
+                    if not cfg.open then
+                        return
+                    end
 
-                library:create( "UIPadding" , {
-                    Parent = button;
-                    PaddingRight = dim(0, 6);
-                    PaddingLeft = dim(0, 6)
-                });
+                    if cfg.multi then
+                        local picked = table.clone(cfg.multi_items)
+                        local index = find(picked, row.name)
 
-                cfg.option_slots[button] = slot
-                cfg.option_shown[button] = true
+                        if index then
+                            remove(picked, index)
+                        else
+                            insert(picked, row.name)
+                        end
 
-                library:marquee(button, function()
-                    return slot.AbsoluteSize.X - 12
-                end, {slot})
+                        cfg.set(picked)
+                    else
+                        cfg.set((not is_selected(row.name)) and row.name or nil)
+                    end
+                end)
 
-                return button
+                return row
             end
 
             function cfg.set_visible(bool)
@@ -2397,7 +2356,7 @@
 
                 -- Lunaris: Reptillian's dropdown: it slides 10 pixels down while everything fades in
                 library:popup(items[ "dropdown_holder" ], items[ "dropdown" ], bool, {
-                    size = dim_offset(items[ "dropdown" ].AbsoluteSize.X, cfg.fit_height(#cfg.option_instances))
+                    size = dim_offset(items[ "dropdown" ].AbsoluteSize.X, cfg.max_size)
                 })
 
                 if not (self.sanity and library.current_open == self) then
@@ -2405,28 +2364,24 @@
                 end
             end
 
-            local function is_selected(text)
-                local value = flags[cfg.flag]
-
-                return (type(value) == "table" and find(value, text) ~= nil) or value == text
-            end
-
             function cfg.set(value)
                 local selected = {}
-                local isTable = type(value) == "table"
+                local wanted = type(value) == "table" and value or {value}
 
-                for _, option in cfg.option_instances do
-                    if option.Text == value or (isTable and find(value, option.Text)) then
-                        insert(selected, option.Text)
-                        cfg.multi_items = selected
-                        library:tween(option, {TextColor3 = themes.preset.accent}) -- Lunaris: the colour fades like Reptillian's
-                    else
-                        library:tween(option, {TextColor3 = rgb(72, 72, 73)})
+                for _, row in cfg.rows do
+                    if find(wanted, row.name) and (cfg.multi or #selected == 0) then
+                        insert(selected, row.name)
                     end
                 end
 
-                items[ "sub_text" ].Text = isTable and concat(selected, ", ") or selected[1] or ""
-                flags[cfg.flag] = isTable and selected or selected[1]
+                cfg.multi_items = selected
+                flags[cfg.flag] = cfg.multi and selected or selected[1]
+
+                for _, row in cfg.rows do -- Lunaris: the check boxes fill and empty like Reptillian's
+                    row.set_state(find(selected, row.name) ~= nil)
+                end
+
+                items[ "sub_text" ].Text = #selected > 0 and concat(selected, ", ") or "..."
 
                 cfg.callback(flags[cfg.flag])
             end
@@ -2434,51 +2389,21 @@
             function cfg.refresh_options(list)
                 cfg.y_size = 0
 
-                for _, option in cfg.option_instances do
-                    local slot = cfg.option_slots[option] or option
-
-                    cfg.option_slots[option] = nil
-                    cfg.option_shown[option] = nil
-                    slot:Destroy()
+                for _, row in cfg.rows do
+                    row.button:Destroy()
                 end
 
+                cfg.rows = {}
                 cfg.option_instances = {}
 
                 for _, option in list do
-                    local button = cfg.render_option(option)
+                    local row = cfg.render_option(option)
+
                     cfg.y_size += option_slot
-                    insert(cfg.option_instances, button)
+                    row.set_state(is_selected(option), true)
 
-                    button.MouseButton1Down:Connect(function()
-                        if cfg.multi then
-                            local selected_index = find(cfg.multi_items, button.Text)
-
-                            if selected_index then
-                                remove(cfg.multi_items, selected_index)
-                            else
-                                insert(cfg.multi_items, button.Text)
-                            end
-
-                            cfg.set(cfg.multi_items)
-                        else
-                            cfg.set_visible(false)
-                            cfg.open = false
-
-                            cfg.set(button.Text)
-                        end
-                    end)
-
-                    button.MouseEnter:Connect(function() -- Lunaris: options light up under the mouse
-                        if not is_selected(button.Text) then
-                            library:tween(button, {TextColor3 = rgb(140, 140, 140)})
-                        end
-                    end)
-
-                    button.MouseLeave:Connect(function()
-                        if not is_selected(button.Text) then
-                            library:tween(button, {TextColor3 = rgb(72, 72, 73)})
-                        end
-                    end)
+                    insert(cfg.rows, row)
+                    insert(cfg.option_instances, row.button)
                 end
 
                 if cfg.open then -- Lunaris: an open list keeps its search and fits the new options
@@ -2486,13 +2411,24 @@
                 end
             end
 
-            items[ "dropdown" ].MouseButton1Click:Connect(function()
-                cfg.open = not cfg.open 
-                
+            -- the box lights up under the mouse (Reptillian's hovered element)
+            items[ "dropdown" ].MouseEnter:Connect(function()
+                library:tween(items[ "dropdown_inline" ], {BackgroundColor3 = colors.hovered})
+            end)
+
+            items[ "dropdown" ].MouseLeave:Connect(function()
+                library:tween(items[ "dropdown_inline" ], {BackgroundColor3 = colors.background})
+            end)
+
+            items[ "dropdown" ].MouseButton1Down:Connect(function()
+                cfg.open = not cfg.open
+
                 cfg.set_visible(cfg.open)
             end)
 
-            if cfg.seperator then 
+            cfg.hit_areas = {items[ "dropdown_holder" ], items[ "dropdown" ]} -- Lunaris: a click anywhere else closes the list
+
+            if cfg.seperator then
                 library:create( "Frame" , {
                     AnchorPoint = vec2(0, 1);
                     Parent = self.items[ "elements" ];
@@ -2502,14 +2438,14 @@
                     BorderSizePixel = 0;
                     BackgroundColor3 = rgb(36, 36, 37)
                 });
-            end 
+            end
 
-            flags[cfg.flag] = {} 
+            flags[cfg.flag] = {}
             config_flags[cfg.flag] = cfg.set
-            
+
             cfg.refresh_options(cfg.options)
             cfg.set(cfg.default)
-                
+
             return setmetatable(cfg, library)
         end
 
@@ -3927,6 +3863,7 @@
                 items[ "title" ] = library:create( "TextLabel" , {
                     FontFace = fonts.font;
                     TextColor3 = rgb(255, 255, 255);
+                    TextTransparency = 1; -- Lunaris: the text fades in with the card (notifications:fade)
                     BorderColor3 = rgb(0, 0, 0);
                     Text = cfg.name;
                     Parent = items[ "notification" ];
@@ -3947,6 +3884,7 @@
                 items[ "info" ] = library:create( "TextLabel" , {
                     FontFace = fonts.font;
                     TextColor3 = rgb(145, 145, 145);
+                    TextTransparency = 1; -- Lunaris: fades in with the card
                     BorderColor3 = rgb(0, 0, 0);
                     Text = cfg.info;
                     Parent = items[ "notification" ];
@@ -4034,6 +3972,17 @@ do
     library.keybind_list_wanted = true
     library.watermark_wanted = true
     library.button_wanted = true
+    library.ready = false -- Lunaris: true once the menu has faded in for the first time (library:intro)
+    library.build_count = 0
+
+    -- counts every piece made, so the first fade waits until the script has finished building
+    local create_base = library.create
+
+    function library:create(instance, options)
+        library.build_count += 1
+
+        return create_base(self, instance, options)
+    end
 
     pcall(makefolder, library.directory .. library.Folders.Assets)
 
@@ -4178,6 +4127,41 @@ do
             return library[ "overlay_gui" ]
         end
 
+        -- Lunaris: the watermark, keybind list and toggle button fade in when they show and fade out
+        -- when they hide (Reptillian's fades), and stay hidden until the menu's first fade in
+        local pieces = setmetatable({}, {__mode = "k"})
+
+        function library:show_piece(frame, visible)
+            if not frame then
+                return
+            end
+
+            visible = (visible and library.ready and not library.Unloaded) and true or false
+
+            local state = pieces[frame]
+
+            if state == nil then
+                state = frame.Visible
+            end
+
+            if state == visible then
+                return
+            end
+
+            pieces[frame] = visible
+
+            if visible then
+                frame.Visible = true
+                library:fade(frame, true)
+            else
+                library:fade(frame, false, nil, function()
+                    if pieces[frame] == false then
+                        frame.Visible = false
+                    end
+                end)
+            end
+        end
+
         -- Notifications start under the top bar, below any key system notice still on screen.
         function library:notification_top()
             local offset = gui_offset + 12
@@ -4302,7 +4286,7 @@ do
                 info ~= "" and ('<font color="rgb(72, 72, 73)">  |  </font>' .. escape(info)) or ""
             )
 
-            mark.frame.Visible = library.watermark_wanted and not library.Unloaded
+            library:show_piece(mark.frame, library.watermark_wanted and not library.Unloaded) -- Lunaris: fades in and out
         end
 
         function library:SetWatermark(text)
@@ -4446,7 +4430,7 @@ do
                     end
                 end
 
-                holder.Visible = library.keybind_list_wanted and shown and not is_mobile and not library.Unloaded
+                library:show_piece(holder, library.keybind_list_wanted and shown and not is_mobile and not library.Unloaded) -- Lunaris: fades in and out
             end
 
             library.keybind_list = list
@@ -4603,7 +4587,7 @@ do
                 BorderColor3 = rgb(0, 0, 0);
                 Size = dim2(0, size, 0, size);
                 BorderSizePixel = 0;
-                Visible = library.button_wanted;
+                Visible = false; -- Lunaris: fades in with the menu (library:intro)
                 BackgroundColor3 = rgb(14, 14, 16)
             });
 
@@ -4694,11 +4678,120 @@ do
             library.button_wanted = state and true or false
 
             if library.toggle_button then
-                library.toggle_button.Visible = library.button_wanted and not library.Unloaded
+                library:show_piece(library.toggle_button, library.button_wanted and not library.Unloaded) -- Lunaris: fades in and out
             end
         end
 
         library.ToggleButtonVisible = library.PillVisible
+
+        -- Blossom's free cursor (HoldCursor): while the menu is open, or the mouse is on the toggle
+        -- button or keybind list, the real mouse stays free and drawn on top, even in games that lock
+        -- it or hide it behind their own cursor image (which the menu would cover). Holding right click
+        -- or left alt hands it back to the camera.
+        library.FreeCursor = true
+        library.CursorAnywhere = true
+        library.CursorHeld = false
+        library.CameraKeys = {
+            Enum.UserInputType.MouseButton2,
+            Enum.KeyCode.LeftAlt
+        }
+
+        local function key_down(key)
+            if typeof(key) ~= "EnumItem" then
+                return false
+            end
+
+            if key.EnumType == Enum.UserInputType then
+                return uis:IsMouseButtonPressed(key)
+            end
+
+            return uis:IsKeyDown(key)
+        end
+
+        local function camera_gesture()
+            if is_mobile or library.Unloaded then
+                return false
+            end
+
+            for _, key in library.CameraKeys do
+                if key_down(key) then
+                    return true
+                end
+            end
+
+            return false
+        end
+
+        local function cursor_point_in(object, point)
+            if not object or not object.Parent or not object.Visible then
+                return false
+            end
+
+            local origin, size = object.AbsolutePosition, object.AbsoluteSize
+
+            return point.X >= origin.X and point.X <= origin.X + size.X and point.Y >= origin.Y and point.Y <= origin.Y + size.Y
+        end
+
+        local function menu_shown()
+            local gui = library[ "items" ]
+
+            return library.Toggled and gui ~= nil and gui.Enabled
+        end
+
+        function library:MouseOverUi()
+            local point = uis:GetMouseLocation() - vec2(0, gui_offset)
+            local window = library.Window
+
+            if menu_shown() and window and cursor_point_in(window.items[ "main" ], point) then
+                return true
+            end
+
+            if cursor_point_in(library.toggle_button, point) then
+                return true
+            end
+
+            return library.keybind_list ~= nil and cursor_point_in(library.keybind_list.holder, point)
+        end
+
+        local function cursor_wanted()
+            if not library.FreeCursor or library.Unloaded then
+                return false
+            end
+
+            if camera_gesture() then
+                return false
+            end
+
+            if menu_shown() and library.CursorAnywhere then
+                return true
+            end
+
+            return library:MouseOverUi()
+        end
+
+        local function hold_cursor()
+            if not cursor_wanted() then
+                library.CursorHeld = false
+                return
+            end
+
+            library.CursorHeld = true
+
+            if uis.MouseBehavior ~= Enum.MouseBehavior.Default then
+                uis.MouseBehavior = Enum.MouseBehavior.Default
+            end
+
+            if not uis.MouseIconEnabled then
+                uis.MouseIconEnabled = true
+            end
+        end
+
+        library.CursorWanted = cursor_wanted
+        library.CameraGesture = camera_gesture
+
+        library:connection(run.RenderStepped, hold_cursor)
+        library:connection(uis:GetPropertyChangedSignal("MouseBehavior"), hold_cursor)
+        library:connection(uis:GetPropertyChangedSignal("MouseIconEnabled"), hold_cursor)
     --
 
     -- Blossom's spring animator (the same presets and maths as animate() in Blossom Ui), used for
@@ -4846,14 +4939,17 @@ do
             return map ~= nil and map[prop] ~= nil
         end
 
-        -- Blossom's tab switch: the content veil fades out while the new page rises 10 pixels
+        -- Blossom's tab switch: the content veil fades out while the new page rises 10 pixels.
+        -- spring_snap first: a switch while the last one is still moving starts the fade over from a
+        -- covered page. Setting the value alone left the old spring running, so the next frame jumped
+        -- the veil straight back to almost clear.
         function library:page_switch(window, page, rest)
             local veil = window.items[ "global_fade" ]
 
-            veil.BackgroundTransparency = 0
+            library:spring_snap(veil, "BackgroundTransparency", 0)
             library:spring(veil, "BackgroundTransparency", 1, "Soft")
 
-            page.Position = rest + dim2(0, 0, 0, 10)
+            library:spring_snap(page, "Position", rest + dim2(0, 0, 0, 10))
             library:spring(page, "Position", rest, "Soft")
         end
 
@@ -4944,6 +5040,79 @@ do
             end
 
             update()
+
+            return fades
+        end
+
+        -- Blossom's content fades: while a column has sections below its bottom edge, the bottom fades
+        -- into the background, and once it has scrolled down the top does too (14 and 20 pixels, with
+        -- Blossom's gradients). The column moves into a plain holder that takes its place in the row,
+        -- so the fades can lie over its edges; everything stays at ZIndex 1, under the tab switch veil,
+        -- and the fades are drawn after the column so they cover it.
+        function library:column_fades(column)
+            local scroll = column.items[ "column" ]
+
+            local holder = library:create( "Frame" , {
+                Parent = scroll.Parent;
+                Name = "\0";
+                BackgroundTransparency = 1;
+                BorderColor3 = rgb(0, 0, 0);
+                Size = scroll.Size;
+                LayoutOrder = scroll.LayoutOrder;
+                BorderSizePixel = 0;
+                BackgroundColor3 = rgb(255, 255, 255)
+            });
+
+            scroll.Size = dim2(1, 0, 1, 0)
+            scroll.Parent = holder
+            column.items[ "column_holder" ] = holder
+
+            local fades = {}
+            local shown = {false, false}
+            local shapes = {
+                {dim2(0, 0, 0, 0), 14, numseq{numkey(0, 0), numkey(0.45, 0.4), numkey(1, 1)}},
+                {dim2(0, 0, 1, -20), 20, numseq{numkey(0, 1), numkey(0.55, 0.4), numkey(1, 0)}},
+            }
+
+            for index, shape in shapes do
+                fades[index] = library:create( "Frame" , {
+                    Parent = holder;
+                    Name = "\0";
+                    BackgroundTransparency = 1;
+                    Position = shape[1];
+                    Size = dim2(1, 0, 0, shape[2]);
+                    BorderColor3 = rgb(0, 0, 0);
+                    BorderSizePixel = 0;
+                    BackgroundColor3 = rgb(14, 14, 16)
+                });
+
+                library:create( "UIGradient" , {
+                    Parent = fades[index];
+                    Rotation = 90;
+                    Transparency = shape[3]
+                });
+            end
+
+            local function update()
+                local y = scroll.CanvasPosition.Y
+                local room = scroll.AbsoluteCanvasSize.Y - scroll.AbsoluteWindowSize.Y
+                local wanted = {y > 1, y < room - 1}
+
+                for index = 1, 2 do
+                    if wanted[index] ~= shown[index] then
+                        shown[index] = wanted[index]
+                        library:spring(fades[index], "BackgroundTransparency", wanted[index] and 0 or 1, "Fast")
+                    end
+                end
+            end
+
+            for _, property in {"CanvasPosition", "AbsoluteCanvasSize", "AbsoluteWindowSize"} do
+                scroll:GetPropertyChangedSignal(property):Connect(update)
+            end
+
+            update()
+
+            column.fades = fades
 
             return fades
         end
@@ -5527,6 +5696,26 @@ do
             library:tab_fades(window)
             library:make_search(window)
 
+            -- Lunaris: the menu is built out of sight and fades in once the script stops adding to it
+            -- (two frames with nothing new made, 4 seconds at most), with the watermark, keybind list
+            -- and toggle button (library:intro)
+            library[ "items" ].Enabled = false
+
+            task.spawn(function()
+                local started = os.clock()
+
+                repeat
+                    local seen = library.build_count
+
+                    run.RenderStepped:Wait()
+                    run.RenderStepped:Wait()
+
+                    local quiet = library.build_count == seen
+                until quiet or os.clock() - started > 4 or library.Unloaded
+
+                library:intro(window, toggle_base)
+            end)
+
             library:connection(uis.InputBegan, function(input, game_event)
                 if game_event or library.Unloaded then
                     return
@@ -5538,6 +5727,36 @@ do
             end)
 
             return window
+        end
+
+        -- the first fade in: the menu (unless a script hid it while building), then the watermark,
+        -- keybind list and toggle button
+        function library:intro(window, show_base)
+            if library.ready or library.Unloaded then
+                return
+            end
+
+            library.ready = true
+
+            if library.Toggled then
+                show_base(true)
+                library:fade(window.items[ "main" ], true)
+            end
+
+            library:update_watermark()
+
+            if library.keybind_list then
+                library.keybind_list.refresh()
+            end
+
+            library:PillVisible(library.button_wanted)
+
+            -- the search rows are made once the fade has finished (search.prebuild)
+            task.delay(library.animation.Time + 0.1, function()
+                if window.search then
+                    window.search.prebuild()
+                end
+            end)
         end
 
         function library:toggle_ui(state)
@@ -5642,6 +5861,7 @@ do
             local column = column_base(self, properties or {})
 
             column.owner_page = page_of(self)
+            library:column_fades(column) -- Blossom's top and bottom fades
 
             return column
         end
@@ -5992,6 +6212,13 @@ do
             })
 
             library.search_dirty = true
+
+            -- added after the menu loaded: its row is made in the background too
+            local window = library.ready and library.Window
+
+            if window and window.search then
+                window.search.prebuild()
+            end
         end
 
         local function search_path(entry)
@@ -6497,24 +6724,74 @@ do
                 return data
             end
 
-            function search.build()
-                if not library.search_dirty and #search.rows > 0 then
+            -- Lunaris: each entry keeps its row, so a build only makes the rows still missing (at most
+            -- budget of them) and drops rows whose element is gone. True once every entry has a row.
+            local made = {}
+
+            function search.build(budget)
+                for index = #search.rows, 1, -1 do
+                    local data = search.rows[index]
+                    local target = data.entry.target
+
+                    if not target or not target.Parent then
+                        made[data.entry] = nil
+                        data.row:Destroy()
+                        remove(search.rows, index)
+                    end
+                end
+
+                local count, added, done = 0, false, true
+
+                for index, entry in library.search_items do
+                    if not made[entry] and entry.target and entry.target.Parent then
+                        if budget and count >= budget then
+                            done = false
+                            break
+                        end
+
+                        local data = make_row(entry, index)
+
+                        made[entry] = data
+                        insert(search.rows, data)
+                        added = true
+                        count += 1
+                    end
+                end
+
+                if added then
+                    table.sort(search.rows, function(a, b)
+                        return a.row.LayoutOrder < b.row.LayoutOrder
+                    end)
+                end
+
+                if done then
+                    library.search_dirty = false
+                end
+
+                return done
+            end
+
+            -- Lunaris: making every row at once took about 70 ms (90 rows), a hitch the first time the
+            -- search opened. Once the menu has loaded the rows are made 3 a frame in the background, so
+            -- opening never has to make them.
+            function search.prebuild()
+                if search.building or library.Unloaded then
                     return
                 end
 
-                library.search_dirty = false
+                search.building = true
 
-                for _, data in search.rows do
-                    data.row:Destroy()
-                end
+                task.spawn(function()
+                    while not library.Unloaded do
+                        if not search.open and search.build(3) then
+                            break
+                        end
 
-                table.clear(search.rows)
-
-                for index, entry in library.search_items do
-                    if entry.target and entry.target.Parent then
-                        insert(search.rows, make_row(entry, index))
+                        run.RenderStepped:Wait()
                     end
-                end
+
+                    search.building = false
+                end)
             end
 
             function search.filter(query, instant)
@@ -6798,13 +7075,14 @@ do
         wrap_element("dropdown", "Dropdown", function(element)
             local items = element.items
 
-            library:marquee(items[ "name" ], function()
-                return items[ "dropdown_object" ].AbsoluteSize.X - items[ "dropdown" ].AbsoluteSize.X - 14
-            end, {items[ "dropdown_object" ], items[ "dropdown" ]})
+            -- the name has the whole row (Reptillian's dropdown puts the box under it)
+            library:marquee(items[ "name" ], name_room(items[ "dropdown_object" ], items[ "right_components" ]))
 
+            -- the pick scrolls inside the box, left of the arrow (8 pixels in, the 16 pixel arrow 8 from
+            -- the right, and a 6 pixel gap)
             library:marquee(items[ "sub_text" ], function()
-                return items[ "sub_text" ].AbsoluteSize.X - 11
-            end, {items[ "sub_text" ]})
+                return items[ "dropdown" ].AbsoluteSize.X - 2 - 8 - 16 - 8 - 6
+            end, {items[ "dropdown" ]})
 
             return items[ "dropdown_object" ]
         end)
@@ -6906,6 +7184,612 @@ do
         end
     --
 
+    -- Reptillian's option rows, for dropdowns and list boxes: a box that fills with the accent and
+    -- shows a check when picked, the name beside it, and a fold (Exponential Out, 0.4 seconds) when a
+    -- search hides the row. Reptillian's colors become this menu's: boxes (33, 33, 35) with a
+    -- (44, 44, 46) outline, picked names white and the rest grey.
+        library.option_colors = {
+            outline = rgb(44, 44, 46),
+            background = rgb(33, 33, 35),
+            hovered = rgb(44, 44, 46),
+            text = rgb(245, 245, 245),
+            inactive = rgb(120, 120, 120),
+        }
+
+        local option_height = 18
+        local option_slot = 24
+        local option_search = TweenInfo.new(0.4, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+
+        library.option_slot = option_slot
+        library.option_search = option_search
+
+        local function tween_with(object, info, goal)
+            for property, value in goal do
+                goal[property] = library:shade(value)
+            end
+
+            local tween = tween_service:Create(object, info, goal)
+            tween:Play()
+
+            return tween
+        end
+
+        local function set_now(object, goal)
+            for property, value in goal do
+                object[property] = library:shade(value)
+            end
+        end
+
+        -- library:option_row(parent, name, zindex, can_hover): can_hover() says if the row may light up
+        function library:option_row(parent, name, zindex, can_hover)
+            local colors = library.option_colors
+            local row = {name = name, selected = false, shown = true}
+
+            row.button = library:create( "TextButton" , {
+                FontFace = fonts.small;
+                TextColor3 = rgb(0, 0, 0);
+                Text = "";
+                Parent = parent;
+                Name = "\0";
+                AutoButtonColor = false;
+                BackgroundTransparency = 1;
+                ClipsDescendants = true;
+                Size = dim2(1, 0, 0, option_slot);
+                BorderSizePixel = 0;
+                TextSize = 14;
+                ZIndex = zindex;
+                BackgroundColor3 = rgb(255, 255, 255)
+            });
+
+            row.text = library:create( "TextLabel" , {
+                FontFace = fonts.small;
+                TextColor3 = colors.inactive;
+                Text = tostring(name);
+                Parent = row.button;
+                Name = "\0";
+                AnchorPoint = vec2(0, 0.5);
+                Position = dim2(0, 28, 0, option_height / 2);
+                BackgroundTransparency = 1;
+                TextXAlignment = Enum.TextXAlignment.Left;
+                BorderSizePixel = 0;
+                AutomaticSize = Enum.AutomaticSize.XY;
+                TextSize = 14;
+                ZIndex = zindex;
+                BackgroundColor3 = rgb(255, 255, 255)
+            });
+
+            row.outline = library:create( "Frame" , {
+                Parent = row.button;
+                Name = "\0";
+                Size = dim2(0, 18, 0, 18);
+                BorderSizePixel = 0;
+                ZIndex = zindex;
+                BackgroundColor3 = colors.outline
+            });
+
+            library:create( "UICorner" , {
+                Parent = row.outline;
+                CornerRadius = dim(0, 4)
+            });
+
+            row.box = library:create( "Frame" , {
+                Parent = row.outline;
+                Name = "\0";
+                Position = dim2(0, 1, 0, 1);
+                Size = dim2(1, -2, 1, -2);
+                BorderSizePixel = 0;
+                ZIndex = zindex;
+                BackgroundColor3 = colors.background
+            });
+
+            library:create( "UICorner" , {
+                Parent = row.box;
+                CornerRadius = dim(0, 4)
+            });
+
+            row.fill = library:create( "Frame" , {
+                Parent = row.box;
+                Name = "\0";
+                Size = dim2(1, 0, 0, 0);
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                ZIndex = zindex;
+                BackgroundColor3 = themes.preset.accent
+            }); library:apply_theme(row.fill, "accent", "BackgroundColor3");
+
+            library:create( "UICorner" , {
+                Parent = row.fill;
+                CornerRadius = dim(0, 4)
+            });
+
+            row.check = library:create( "ImageLabel" , {
+                Parent = row.fill;
+                Name = "\0";
+                Image = "rbxassetid://133055463536692";
+                ImageColor3 = rgb(0, 0, 0);
+                ImageTransparency = 1;
+                AnchorPoint = vec2(0.5, 0.5);
+                Position = dim2(0.5, 0, 0.5, 0);
+                Size = dim2(0, 12, 0, 12);
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                ZIndex = zindex;
+                BackgroundColor3 = rgb(255, 255, 255)
+            });
+
+            library:create( "UIGradient" , {
+                Parent = row.fill;
+                Rotation = 90;
+                Color = rgbseq{rgbkey(0, rgb(255, 255, 255)), rgbkey(1, rgb(197, 197, 197))}
+            });
+
+            -- picked: the box fills from the top and the check fades in (Reptillian's ToggleState)
+            function row.set_state(active, instant)
+                active = active and true or false
+                row.selected = active
+
+                local text_color = active and colors.text or colors.inactive
+                local fill_size = active and dim2(1, 0, 1, 0) or dim2(1, 0, 0, 0)
+
+                if not active then
+                    set_now(row.box, {BackgroundColor3 = colors.background})
+                end
+
+                if instant or not row.shown then
+                    set_now(row.text, {TextColor3 = text_color})
+                    set_now(row.fill, {Size = fill_size})
+
+                    if row.shown then
+                        set_now(row.fill, {BackgroundTransparency = active and 0 or 1})
+                        set_now(row.check, {ImageTransparency = active and 0 or 1})
+                    end
+
+                    return
+                end
+
+                library:tween(row.text, {TextColor3 = text_color})
+                library:tween(row.fill, {Size = fill_size, BackgroundTransparency = active and 0 or 1})
+                library:tween(row.check, {ImageTransparency = active and 0 or 1})
+            end
+
+            -- a search hides the row by folding it to nothing (Reptillian's SetOptionSearchVisible)
+            function row.set_shown(visible, instant)
+                visible = visible and true or false
+
+                if row.shown == visible and not instant then
+                    return
+                end
+
+                row.shown = visible
+
+                local active = row.selected
+                local goals = {
+                    {row.button, {Size = dim2(1, 0, 0, visible and option_slot or 0)}},
+                    {row.text, visible and {TextTransparency = 0, TextColor3 = active and colors.text or colors.inactive} or {TextTransparency = 1}},
+                    {row.outline, {BackgroundTransparency = visible and 0 or 1}},
+                    {row.box, {BackgroundTransparency = visible and 0 or 1}},
+                    {row.fill, visible and {Size = active and dim2(1, 0, 1, 0) or dim2(1, 0, 0, 0), BackgroundTransparency = active and 0 or 1} or {BackgroundTransparency = 1}},
+                    {row.check, {ImageTransparency = (visible and active) and 0 or 1}},
+                }
+
+                if visible then
+                    row.button.Visible = true
+                end
+
+                for _, pair in goals do
+                    if instant then
+                        set_now(pair[1], pair[2])
+                    else
+                        tween_with(pair[1], option_search, pair[2])
+                    end
+                end
+            end
+
+            row.button.MouseEnter:Connect(function()
+                if row.selected or (can_hover and not can_hover()) then
+                    return
+                end
+
+                library:tween(row.box, {BackgroundColor3 = colors.hovered})
+            end)
+
+            row.button.MouseLeave:Connect(function()
+                if row.selected or (can_hover and not can_hover()) then
+                    return
+                end
+
+                library:tween(row.box, {BackgroundColor3 = colors.background})
+            end)
+
+            library:marquee(row.text, function()
+                return row.button.AbsoluteSize.X - 28 - 4
+            end, {row.button})
+
+            return row
+        end
+
+        -- Reptillian closes an open list when you click anywhere else (lists keep their pick open, like
+        -- Reptillian's, so this is how they close besides their own box)
+        local function point_in(object, point)
+            if not object or not object.Parent or not object.Visible then
+                return false
+            end
+
+            local origin, size = object.AbsolutePosition, object.AbsoluteSize
+
+            return point.X >= origin.X and point.X <= origin.X + size.X and point.Y >= origin.Y and point.Y <= origin.Y + size.Y
+        end
+
+        library.point_in = point_in
+
+        library:connection(uis.InputBegan, function(input)
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+                return
+            end
+
+            local open = library.current_open
+            local areas = type(open) == "table" and rawget(open, "hit_areas")
+
+            if not areas or not rawget(open, "open") then
+                return
+            end
+
+            local point = uis:GetMouseLocation() - vec2(0, gui_offset)
+
+            for _, area in areas do
+                if point_in(area, point) then
+                    return
+                end
+            end
+
+            library:close_element()
+        end)
+    --
+
+    -- Reptillian's list box (its Profiles list), used for saved configs: a search tab on top that grows
+    -- with its text, and a box of option rows under it. Like Blossom's config list it is always there,
+    -- and says when there are no configs yet. section:listbox({flag, options, height, empty, callback})
+    -- gives list.refresh_options(names), list.select(name, silent) and list.search(text).
+        function library:listbox(properties)
+            properties = properties or {}
+
+            local colors = library.option_colors
+            local cfg = {
+                flag = properties.flag or library:next_flag(),
+                options = properties.options or properties.items or {},
+                height = properties.height or properties.Height or 200,
+                empty = properties.empty or "No saved configs",
+                callback = properties.callback or function() end,
+                listbox = true,
+                rows = {},
+                data_store = {},
+                items = {},
+            }
+
+            local items = cfg.items
+
+            items[ "list" ] = library:create( "Frame" , {
+                Parent = self.items[ "elements" ];
+                Name = "\0";
+                BackgroundTransparency = 1;
+                Size = dim2(1, 0, 0, cfg.height);
+                BorderSizePixel = 0;
+                BackgroundColor3 = rgb(255, 255, 255)
+            });
+
+            -- 4 pixels in from each side, like the buttons and text boxes
+            local holder = library:create( "Frame" , {
+                Parent = items[ "list" ];
+                Name = "\0";
+                BackgroundTransparency = 1;
+                Position = dim2(0, 4, 0, 0);
+                Size = dim2(1, -8, 1, 0);
+                BorderSizePixel = 0;
+                BackgroundColor3 = rgb(255, 255, 255)
+            });
+
+            -- the box. Everything stays at ZIndex 1, under the tab switch veil, so the pieces that join
+            -- the tab to the box are drawn in order instead (later pieces on top)
+            local box = library:create( "Frame" , {
+                Parent = holder;
+                Name = "\0";
+                Position = dim2(0, 0, 0, 30);
+                Size = dim2(1, 0, 1, -30);
+                BorderSizePixel = 0;
+                BackgroundColor3 = colors.outline
+            });
+
+            library:create( "UICorner" , {
+                Parent = box;
+                CornerRadius = dim(0, 4)
+            });
+
+            library:create( "Frame" , { -- square top left corner, where the tab joins
+                Parent = box;
+                Name = "\0";
+                Size = dim2(0, 6, 0, 6);
+                BorderSizePixel = 0;
+                BackgroundColor3 = colors.outline
+            });
+
+            local inline = library:create( "Frame" , {
+                Parent = box;
+                Name = "\0";
+                Position = dim2(0, 1, 0, 1);
+                Size = dim2(1, -2, 1, -2);
+                BorderSizePixel = 0;
+                BackgroundColor3 = colors.background
+            });
+
+            library:create( "UICorner" , {
+                Parent = inline;
+                CornerRadius = dim(0, 4)
+            });
+
+            library:create( "Frame" , {
+                Parent = inline;
+                Name = "\0";
+                Size = dim2(0, 6, 0, 6);
+                BorderSizePixel = 0;
+                BackgroundColor3 = colors.background
+            });
+
+            items[ "options" ] = library:create( "ScrollingFrame" , {
+                Parent = inline;
+                Name = "\0";
+                Active = true;
+                Position = dim2(0, 8, 0, 8);
+                Size = dim2(1, -16, 1, -16);
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                ScrollBarThickness = 2;
+                ScrollBarImageColor3 = themes.preset.accent;
+                TopImage = "rbxassetid://103256802537537";
+                MidImage = "rbxassetid://103256802537537";
+                BottomImage = "rbxassetid://103256802537537";
+                ScrollingDirection = Enum.ScrollingDirection.Y;
+                CanvasSize = dim2(0, 0, 0, 0);
+                AutomaticCanvasSize = Enum.AutomaticSize.Y;
+                BackgroundColor3 = rgb(255, 255, 255)
+            }); library:apply_theme(items[ "options" ], "accent", "ScrollBarImageColor3");
+
+            library:create( "UIListLayout" , {
+                Parent = items[ "options" ];
+                Padding = dim(0, 0);
+                SortOrder = Enum.SortOrder.LayoutOrder
+            });
+
+            items[ "empty" ] = library:create( "TextLabel" , { -- Blossom's empty list text
+                FontFace = fonts.small;
+                TextColor3 = colors.inactive;
+                Text = cfg.empty;
+                Parent = inline;
+                Name = "\0";
+                AnchorPoint = vec2(0.5, 0.5);
+                Position = dim2(0.5, 0, 0.5, 0);
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                AutomaticSize = Enum.AutomaticSize.XY;
+                TextSize = 14;
+                BackgroundColor3 = rgb(255, 255, 255)
+            });
+
+            -- the search tab, drawn after the box so it covers the box's top line where they join
+            local tab = library:create( "Frame" , {
+                Parent = holder;
+                Name = "\0";
+                Size = dim2(0, 0, 0, 31);
+                BorderSizePixel = 0;
+                BackgroundColor3 = colors.outline
+            });
+
+            library:create( "UICorner" , {
+                Parent = tab;
+                CornerRadius = dim(0, 4)
+            });
+
+            library:create( "Frame" , { -- square bottom corners
+                Parent = tab;
+                Name = "\0";
+                Position = dim2(0, 0, 1, -6);
+                Size = dim2(1, 0, 0, 6);
+                BorderSizePixel = 0;
+                BackgroundColor3 = colors.outline
+            });
+
+            local tab_inline = library:create( "Frame" , {
+                Parent = tab;
+                Name = "\0";
+                Position = dim2(0, 1, 0, 1);
+                Size = dim2(1, -2, 1, -1);
+                BorderSizePixel = 0;
+                BackgroundColor3 = colors.background
+            });
+
+            library:create( "UICorner" , {
+                Parent = tab_inline;
+                CornerRadius = dim(0, 4)
+            });
+
+            library:create( "Frame" , {
+                Parent = tab_inline;
+                Name = "\0";
+                Position = dim2(0, 0, 1, -6);
+                Size = dim2(1, 0, 0, 6);
+                BorderSizePixel = 0;
+                BackgroundColor3 = colors.background
+            });
+
+            library:create( "ImageLabel" , {
+                Parent = tab_inline;
+                Name = "\0";
+                Image = "rbxassetid://132783180980031";
+                ImageColor3 = colors.inactive;
+                AnchorPoint = vec2(0, 0.5);
+                Position = dim2(0, 8, 0.5, 1);
+                Size = dim2(0, 16, 0, 16);
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                BackgroundColor3 = rgb(255, 255, 255)
+            });
+
+            local input = library:create( "TextBox" , {
+                FontFace = fonts.small;
+                Parent = tab_inline;
+                Name = "\0";
+                AnchorPoint = vec2(0, 0.5);
+                PlaceholderColor3 = colors.inactive;
+                PlaceholderText = "Search...";
+                TextColor3 = colors.text;
+                Text = "";
+                Position = dim2(0, 32, 0.5, 0);
+                Size = dim2(0, 0, 0, 16);
+                BackgroundTransparency = 1;
+                TextXAlignment = Enum.TextXAlignment.Left;
+                BorderSizePixel = 0;
+                ClearTextOnFocus = false;
+                ClipsDescendants = true;
+                TextSize = 14;
+                BackgroundColor3 = rgb(255, 255, 255)
+            });
+
+            items[ "search_input" ] = input
+
+            -- measures the text (or the placeholder) so the tab can grow to fit it
+            local measure = library:create( "TextLabel" , {
+                FontFace = fonts.small;
+                Parent = tab_inline;
+                Name = "\0";
+                Text = "Search...";
+                TextTransparency = 1;
+                BackgroundTransparency = 1;
+                Position = dim2(0, 0, 0, -200);
+                BorderSizePixel = 0;
+                AutomaticSize = Enum.AutomaticSize.XY;
+                TextSize = 14;
+                BackgroundColor3 = rgb(255, 255, 255)
+            });
+
+            measure:SetAttribute("no_fade", true)
+
+            local sized = false
+
+            local function fit_tab(instant)
+                local width = math.ceil(measure.TextBounds.X)
+
+                if width <= 0 then
+                    return
+                end
+
+                local target = width + 48
+                local most = holder.AbsoluteSize.X
+
+                if most > 0 then
+                    target = min(target, most)
+                end
+
+                local tab_size = dim2(0, target, 0, 31)
+                local input_size = dim2(0, max(width + 6, 0), 0, 16)
+
+                if instant or not sized then
+                    sized = true
+                    tab.Size = tab_size
+                    input.Size = input_size
+                else
+                    tween_with(tab, option_search, {Size = tab_size})
+                    tween_with(input, option_search, {Size = input_size})
+                end
+            end
+
+            measure:GetPropertyChangedSignal("TextBounds"):Connect(function()
+                fit_tab(false)
+            end)
+
+            holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+                fit_tab(true)
+            end)
+
+            function cfg.search(query, instant)
+                query = string.lower(tostring(query or ""))
+
+                for _, row in cfg.rows do
+                    row.set_shown(query == "" or string.find(string.lower(tostring(row.name)), query, 1, true) ~= nil, instant)
+                end
+
+                if instant then
+                    items[ "options" ].CanvasPosition = Vector2.zero
+                else
+                    tween_with(items[ "options" ], option_search, {CanvasPosition = Vector2.zero})
+                end
+            end
+
+            -- one pick at a time; picking it again clears it (Reptillian's ListBox)
+            function cfg.select(name, silent)
+                flags[cfg.flag] = nil
+
+                for _, row in cfg.rows do
+                    local active = name ~= nil and row.name == name
+
+                    if active then
+                        flags[cfg.flag] = row.name
+                    end
+
+                    if row.selected ~= active then
+                        row.set_state(active)
+                    end
+                end
+
+                if not silent then
+                    cfg.callback(flags[cfg.flag])
+                end
+            end
+
+            cfg.set = cfg.select
+
+            function cfg.refresh_options(names)
+                local keep = flags[cfg.flag]
+
+                for _, row in cfg.rows do
+                    row.button:Destroy()
+                end
+
+                cfg.rows = {}
+                cfg.data_store = {}
+                flags[cfg.flag] = nil
+
+                for _, name in names or {} do
+                    local row = library:option_row(items[ "options" ], name, 1)
+
+                    row.button.MouseButton1Down:Connect(function()
+                        cfg.select(flags[cfg.flag] ~= row.name and row.name or nil)
+                    end)
+
+                    if keep ~= nil and keep == name then
+                        flags[cfg.flag] = name
+                    end
+
+                    row.set_state(keep ~= nil and keep == name, true)
+
+                    insert(cfg.rows, row)
+                    insert(cfg.data_store, row.button)
+                end
+
+                items[ "empty" ].Visible = #cfg.rows == 0
+                cfg.search(input.Text, true)
+            end
+
+            input:GetPropertyChangedSignal("Text"):Connect(function()
+                measure.Text = input.Text ~= "" and input.Text or input.PlaceholderText
+                cfg.search(input.Text)
+            end)
+
+            flags[cfg.flag] = nil
+            cfg.refresh_options(cfg.options)
+
+            return setmetatable(cfg, library)
+        end
+    --
+
     -- Configs: <directory>/configs/<name>.json, the same format Blossom uses
         local function config_folder()
             return library.directory .. library.Folders.Configs
@@ -6945,6 +7829,11 @@ do
         end
 
         local function list_refresh(list, options)
+            if rawget(list, "listbox") then -- Reptillian's list box keeps its own pick
+                list.refresh_options(options)
+                return
+            end
+
             list.refresh_options(options)
 
             local alive = {}
@@ -6959,6 +7848,11 @@ do
         end
 
         local function list_select(list, name)
+            if rawget(list, "listbox") then
+                list.select(name, true)
+                return
+            end
+
             flags[list.flag] = nil
             list.current_element = nil
 
@@ -7286,8 +8180,13 @@ do
                 library:Notify({Title = "Share Config", Text = text})
             end
 
-            local list = section:list({options = {}, flag = "__share_list"})
+            -- Lunaris: the saved configs in Reptillian's list box (Blossom's share tab lists them too)
+            local list = section:listbox({options = {}, flag = "__share_list", height = params.list_height or 200})
             insert(library.config_lists, list)
+
+            section:button({name = "Refresh List", callback = function() -- Lunaris: Blossom's share tab button
+                library:update_config_list()
+            end})
 
             local box = section:textbox({name = "Shared Config", placeholder = "Paste a shared config here", flag = "__share_code"})
 
@@ -7349,7 +8248,8 @@ do
                 library:Notify({Title = "Configs", Text = text})
             end
 
-            local list = profiles:list({options = {}, flag = "__config_list"})
+            -- Lunaris: Reptillian's Profiles list box (200 pixels), so the saved configs always show
+            local list = profiles:listbox({options = {}, flag = "__config_list", height = params.list_height or 200})
             insert(library.config_lists, 1, list)
 
             local function picked()
