@@ -1965,39 +1965,106 @@ end
                 PaddingTop = dim(0, 4)
             });
             
-            items[ "value" ] = library:create( "TextLabel" , {
+            -- Lunaris: the value sits in a small box you can click and type a number into; the box
+            -- grows and shrinks with the number
+            items[ "value_box" ] = library:create( "Frame" , {
+                Parent = items[ "slider_object" ];
+                Name = "\0";
+                AnchorPoint = vec2(1, 0);
+                Position = dim2(1, 1, 0, 1);
+                BorderColor3 = rgb(0, 0, 0);
+                Size = dim2(0, 30, 0, 18);
+                BorderSizePixel = 0;
+                BackgroundColor3 = rgb(33, 33, 35)
+            });
+
+            library:create( "UICorner" , {
+                Parent = items[ "value_box" ];
+                CornerRadius = dim(0, 4)
+            });
+
+            items[ "value" ] = library:create( "TextBox" , {
                 FontFace = fonts.small;
                 TextColor3 = rgb(72, 72, 73);
                 BorderColor3 = rgb(0, 0, 0);
                 Text = "50%";
-                Parent = items[ "slider_object" ];
+                PlaceholderText = "";
+                ClearTextOnFocus = false;
+                Parent = items[ "value_box" ];
                 Name = "\0";
-                Size = dim2(1, 0, 0, 0);
-                Position = dim2(0, 6, 0, 0);
+                Size = dim2(1, 0, 1, 0);
                 BackgroundTransparency = 1;
-                TextXAlignment = Enum.TextXAlignment.Right;
+                TextXAlignment = Enum.TextXAlignment.Center;
                 BorderSizePixel = 0;
-                AutomaticSize = Enum.AutomaticSize.XY;
-                TextSize = 16;
+                TextSize = 14;
                 BackgroundColor3 = rgb(255, 255, 255)
             });
-            
-            library:create( "UIPadding" , {
-                Parent = items[ "value" ];
-                PaddingRight = dim(0, 5);
-                PaddingLeft = dim(0, 5)
-            });                
-        end 
+
+            items[ "value_measure" ] = library:create( "TextLabel" , {
+                FontFace = fonts.small;
+                Text = "50%";
+                Parent = items[ "value_box" ];
+                Name = "\0";
+                Size = dim2(0, 0, 1, 0);
+                AutomaticSize = Enum.AutomaticSize.X;
+                BackgroundTransparency = 1;
+                TextTransparency = 1;
+                BorderSizePixel = 0;
+                TextSize = 14;
+                BackgroundColor3 = rgb(255, 255, 255)
+            });
+        end
+
+        local function fit_value()
+            local wide = max(26, math.ceil(items[ "value_measure" ].AbsoluteSize.X / (library.ui_scale or 1)) + 12)
+
+            if items[ "value_box" ].Size.X.Offset ~= wide then
+                library:tween(items[ "value_box" ], {Size = dim2(0, wide, 0, 18)}, Enum.EasingStyle.Quart, 0.25)
+            end
+        end
+
+        items[ "value" ]:GetPropertyChangedSignal("Text"):Connect(function()
+            items[ "value_measure" ].Text = items[ "value" ].Text
+        end)
+
+        items[ "value_measure" ]:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit_value)
 
         function cfg.set(value)
             cfg.value = clamp(library:round(value, cfg.intervals), cfg.min, cfg.max)
 
-            library:tween(items[ "fill" ], {Size = dim2((cfg.value - cfg.min) / (cfg.max - cfg.min), cfg.value == cfg.min and 0 or -4, 0, 2)}, Enum.EasingStyle.Linear, 0.05)
-            items[ "value" ].Text = tostring(cfg.value) .. cfg.suffix
+            -- Lunaris: the fill eases after the mouse like Reptillian's (Quart Out, 0.35 seconds)
+            library:tween(items[ "fill" ], {Size = dim2((cfg.value - cfg.min) / (cfg.max - cfg.min), cfg.value == cfg.min and 0 or -4, 0, 2)}, Enum.EasingStyle.Quart, 0.35)
+
+            if not cfg.typing then
+                items[ "value" ].Text = tostring(cfg.value) .. cfg.suffix
+            end
 
             flags[cfg.flag] = cfg.value
             cfg.callback(flags[cfg.flag])
         end
+
+        -- Lunaris: typing a number sets it (kept between min and max and rounded to the slider's steps)
+        items[ "value" ].Focused:Connect(function()
+            cfg.typing = true
+            items[ "value" ].Text = tostring(cfg.value)
+            library:tween(items[ "value" ], {TextColor3 = rgb(255, 255, 255)}, Enum.EasingStyle.Quad, 0.2)
+        end)
+
+        items[ "value" ].FocusLost:Connect(function()
+            cfg.typing = false
+
+            local typed = tonumber((items[ "value" ].Text:gsub("[^%d%.%-]", "")))
+
+            if typed then
+                cfg.set(typed)
+            else
+                items[ "value" ].Text = tostring(cfg.value) .. cfg.suffix
+            end
+
+            if not cfg.dragging then
+                library:tween(items[ "value" ], {TextColor3 = rgb(72, 72, 73)}, Enum.EasingStyle.Quad, 0.2)
+            end
+        end)
 
         items[ "slider" ].MouseButton1Down:Connect(function()
             cfg.dragging = true 
@@ -2307,19 +2374,16 @@ end
             --
         end
 
-        -- Lunaris: rows are 24 pixels (Reptillian's 18 pixel box and 6 pixel gap). Like Reptillian's,
-        -- the list opens max_size tall (120), and while a search is typed it is only as tall as the
-        -- rows left (40 pixels around them) up to max_size; the rows a search hides fold away
+        -- Lunaris: rows are 24 pixels (Reptillian's 18 pixel box and 6 pixel gap). The list is only
+        -- as tall as the rows it shows (with the search box and padding around them), up to max_size
+        -- (120), so a short list has no empty space under it; the rows a search hides fold away
         -- (Exponential Out, 0.4 seconds).
         local option_slot = library.option_slot
         local header = cfg.searchbar and 40 or 15
+        local around = cfg.searchbar and 45 or 20
 
         function cfg.fit_height(count, query)
-            if (query or "") == "" then
-                return cfg.max_size
-            end
-
-            return clamp(header + count * option_slot, header, cfg.max_size)
+            return clamp(around + count * option_slot, header, cfg.max_size)
         end
 
         function cfg.search(query, instant)
@@ -2414,7 +2478,7 @@ end
 
             -- Lunaris: Reptillian's dropdown: it slides 10 pixels down while everything fades in
             library:popup(items[ "dropdown_holder" ], items[ "dropdown" ], bool, {
-                size = dim_offset(items[ "dropdown" ].AbsoluteSize.X / (library.ui_scale or 1), cfg.max_size)
+                size = dim_offset(items[ "dropdown" ].AbsoluteSize.X / (library.ui_scale or 1), cfg.fit_height(#cfg.rows))
             })
 
             if not (self.sanity and library.current_open == self) then
@@ -2689,7 +2753,7 @@ end
                     Name = "\0";
                     Position = dim2(0.20000000298023224, 20, 0.296999990940094, 0);
                     BorderColor3 = rgb(0, 0, 0);
-                    Size = dim2(0, 166, 0, 197);
+                    Size = dim2(0, 200, 0, 236); -- Lunaris: bigger than Millenium's 166 by 197
                     BorderSizePixel = 0;
                     Visible = true;
                     BackgroundColor3 = rgb(25, 25, 29)
@@ -2993,9 +3057,13 @@ end
 
             -- Ok so quick story, should I cache any of this? no...?? anyways I know this code is very bad but its your fault for buying a ui with animations (on a serious note im too lazy to make this look nice)
             -- Also further note, yeah I kind of did this scale_factor * size-valuesize.plane because then I would have to do tomfoolery to make it clip properly.
-            library:tween(items[ "hue_picker" ], {Position = dim2(0, (items[ "hue_gradient" ].AbsoluteSize.X - items[ "hue_picker" ].AbsoluteSize.X) * h, 0.5, 0)}, Enum.EasingStyle.Linear, 0.05)
-            library:tween(items[ "alpha_picker" ], {Position = dim2(0, (items[ "alpha_gradient" ].AbsoluteSize.X - items[ "alpha_picker" ].AbsoluteSize.X) * (1 - a), 0.5, 0)}, Enum.EasingStyle.Linear, 0.05)
-            library:tween(items[ "satvalpicker" ], {Position = dim2(0, s * (items[ "saturation_holder" ].AbsoluteSize.X - items[ "satvalpicker" ].AbsoluteSize.X), 1, 1 - v * (items[ "saturation_holder" ].AbsoluteSize.Y - items[ "satvalpicker" ].AbsoluteSize.Y))}, Enum.EasingStyle.Linear, 0.05)
+            -- Lunaris: in the picker's own pixels, so the knobs land in the right place under a phone scale
+            local picker_holder = items[ "colorpicker_holder" ]
+            local k = picker_holder.AbsoluteSize.X > 0 and picker_holder.Size.X.Offset / picker_holder.AbsoluteSize.X or 1
+
+            library:tween(items[ "hue_picker" ], {Position = dim2(0, (items[ "hue_gradient" ].AbsoluteSize.X - items[ "hue_picker" ].AbsoluteSize.X) * h * k, 0.5, 0)}, Enum.EasingStyle.Linear, 0.05)
+            library:tween(items[ "alpha_picker" ], {Position = dim2(0, (items[ "alpha_gradient" ].AbsoluteSize.X - items[ "alpha_picker" ].AbsoluteSize.X) * (1 - a) * k, 0.5, 0)}, Enum.EasingStyle.Linear, 0.05)
+            library:tween(items[ "satvalpicker" ], {Position = dim2(0, s * (items[ "saturation_holder" ].AbsoluteSize.X - items[ "satvalpicker" ].AbsoluteSize.X) * k, 1, 1 - v * (items[ "saturation_holder" ].AbsoluteSize.Y - items[ "satvalpicker" ].AbsoluteSize.Y) * k)}, Enum.EasingStyle.Linear, 0.05)
 
             items[ "alpha_indicator" ]:FindFirstChildOfClass("UIGradient").Color = rgbseq{rgbkey(0, rgb(112, 112, 112)), rgbkey(1, hsv(h, 1, 1))}; -- shit code
             
@@ -3253,72 +3321,96 @@ end
             binding = nil, 
 
             hold_instances = {},
+            listed = options.listed ~= false, -- Lunaris: Show in list, from the keybind menu
             items = {};
         }
 
+        -- Lunaris: inline, the keybind is a gear on its toggle's own row (left of the switch)
+        -- instead of a row of its own
+        cfg.inline = options.inline == true and type(self.items) == "table" and self.items[ "right_components" ] ~= nil
+
         flags[cfg.flag] = {
             mode = cfg.mode,
-            key = cfg.key, 
-            active = cfg.active
+            key = cfg.key,
+            active = cfg.active,
+            listed = cfg.listed
         }
+
+        -- Lunaris: black or white text, whichever reads better on the accent
+        local function on_accent()
+            local accent = themes.preset.accent
+
+            return (accent.R * 0.299 + accent.G * 0.587 + accent.B * 0.114) > 0.55 and rgb(14, 14, 16) or rgb(255, 255, 255)
+        end
 
         local items = cfg.items; do 
             -- Component
-                items[ "keybind_element" ] = library:create( "TextButton" , {
-                    FontFace = fonts.font;
-                    TextColor3 = rgb(0, 0, 0);
-                    BorderColor3 = rgb(0, 0, 0);
-                    Text = "";
-                    Parent = self.items[ "elements" ];
-                    Name = "\0";
-                    BackgroundTransparency = 1;
-                    Size = dim2(1, 0, 0, 0);
-                    BorderSizePixel = 0;
-                    AutomaticSize = Enum.AutomaticSize.Y;
-                    TextSize = 14;
-                    BackgroundColor3 = rgb(255, 255, 255)
-                });
+                if cfg.inline then
+                    items[ "keybind_element" ] = self.items[ "right_components" ].Parent
+                    items[ "right_components" ] = self.items[ "right_components" ]
+                else
+                    items[ "keybind_element" ] = library:create( "TextButton" , {
+                        FontFace = fonts.font;
+                        TextColor3 = rgb(0, 0, 0);
+                        BorderColor3 = rgb(0, 0, 0);
+                        Text = "";
+                        Parent = self.items[ "elements" ];
+                        Name = "\0";
+                        BackgroundTransparency = 1;
+                        Size = dim2(1, 0, 0, 0);
+                        BorderSizePixel = 0;
+                        AutomaticSize = Enum.AutomaticSize.Y;
+                        TextSize = 14;
+                        BackgroundColor3 = rgb(255, 255, 255)
+                    });
+
+                    items[ "name" ] = library:create( "TextLabel" , {
+                        FontFace = fonts.font;
+                        TextColor3 = rgb(245, 245, 245);
+                        BorderColor3 = rgb(0, 0, 0);
+                        Text = cfg.name;
+                        Parent = items[ "keybind_element" ];
+                        Name = "\0";
+                        Size = dim2(1, 0, 0, 0);
+                        BackgroundTransparency = 1;
+                        TextXAlignment = Enum.TextXAlignment.Left;
+                        BorderSizePixel = 0;
+                        AutomaticSize = Enum.AutomaticSize.XY;
+                        TextSize = 16;
+                        BackgroundColor3 = rgb(255, 255, 255)
+                    });
+
+                    library:create( "UIPadding" , {
+                        Parent = items[ "name" ];
+                        PaddingRight = dim(0, 5);
+                        PaddingLeft = dim(0, 5)
+                    });
+
+                    items[ "right_components" ] = library:create( "Frame" , {
+                        Parent = items[ "keybind_element" ];
+                        Name = "\0";
+                        Position = dim2(1, 0, 0, 0);
+                        BorderColor3 = rgb(0, 0, 0);
+                        Size = dim2(0, 0, 1, 0);
+                        BorderSizePixel = 0;
+                        BackgroundColor3 = rgb(255, 255, 255)
+                    });
+
+                    library:create( "UIListLayout" , {
+                        FillDirection = Enum.FillDirection.Horizontal;
+                        HorizontalAlignment = Enum.HorizontalAlignment.Right;
+                        Parent = items[ "right_components" ];
+                        Padding = dim(0, 7);
+                        SortOrder = Enum.SortOrder.LayoutOrder
+                    });
+                end
                 
-                items[ "name" ] = library:create( "TextLabel" , {
-                    FontFace = fonts.font;
-                    TextColor3 = rgb(245, 245, 245);
-                    BorderColor3 = rgb(0, 0, 0);
-                    Text = cfg.name;
-                    Parent = items[ "keybind_element" ];
-                    Name = "\0";
-                    Size = dim2(1, 0, 0, 0);
-                    BackgroundTransparency = 1;
-                    TextXAlignment = Enum.TextXAlignment.Left;
-                    BorderSizePixel = 0;
-                    AutomaticSize = Enum.AutomaticSize.XY;
-                    TextSize = 16;
-                    BackgroundColor3 = rgb(255, 255, 255)
-                });
-                
-                library:create( "UIPadding" , {
-                    Parent = items[ "name" ];
-                    PaddingRight = dim(0, 5);
-                    PaddingLeft = dim(0, 5)
-                });
-                
-                items[ "right_components" ] = library:create( "Frame" , {
-                    Parent = items[ "keybind_element" ];
-                    Name = "\0";
-                    Position = dim2(1, 0, 0, 0);
-                    BorderColor3 = rgb(0, 0, 0);
-                    Size = dim2(0, 0, 1, 0);
-                    BorderSizePixel = 0;
-                    BackgroundColor3 = rgb(255, 255, 255)
-                });
-                
-                library:create( "UIListLayout" , {
-                    FillDirection = Enum.FillDirection.Horizontal;
-                    HorizontalAlignment = Enum.HorizontalAlignment.Right;
-                    Parent = items[ "right_components" ];
-                    Padding = dim(0, 7);
-                    SortOrder = Enum.SortOrder.LayoutOrder
-                });
-                
+                -- Lunaris: a gear instead of the key's letters (the key is in the keybind menu and
+                -- the keybind list). It is as tall as the toggle's switch, so the two line up, and
+                -- sits between the switch and any colorpickers
+                local switch = cfg.inline and self.items[ "toggle_button" ]
+                local tall = switch and switch.Size.Y.Offset > 0 and switch.Size.Y.Offset or 18
+
                 items[ "keybind_holder" ] = library:create( "TextButton" , {
                     FontFace = fonts.font;
                     TextColor3 = rgb(0, 0, 0);
@@ -3327,20 +3419,34 @@ end
                     Parent = items[ "right_components" ];
                     AutoButtonColor = false;
                     AnchorPoint = vec2(1, 0);
-                    Size = dim2(0, 0, 0, 16);
+                    Size = dim2(0, tall, 0, tall);
+                    LayoutOrder = 1;
                     Name = "\0";
                     Position = dim2(1, 0, 0, 0);
                     BorderSizePixel = 0;
-                    AutomaticSize = Enum.AutomaticSize.X;
+                    BackgroundTransparency = 1;
                     TextSize = 14;
                     BackgroundColor3 = rgb(33, 33, 35)
                 });
-                
+
                 library:create( "UICorner" , {
                     Parent = items[ "keybind_holder" ];
                     CornerRadius = dim(0, 4)
                 });
-                
+
+                items[ "key_icon" ] = library:create( "ImageLabel" , {
+                    Parent = items[ "keybind_holder" ];
+                    Name = "\0";
+                    Image = "settings";
+                    ImageColor3 = rgb(86, 86, 87);
+                    AnchorPoint = vec2(0.5, 0.5);
+                    Position = dim2(0.5, 0, 0.5, 0);
+                    Size = dim2(0, 14, 0, 14);
+                    BackgroundTransparency = 1;
+                    BorderSizePixel = 0;
+                    BackgroundColor3 = rgb(255, 255, 255)
+                });
+
                 items[ "key" ] = library:create( "TextLabel" , {
                     FontFace = fonts.font;
                     TextColor3 = rgb(86, 86, 87);
@@ -3348,6 +3454,7 @@ end
                     Text = "LSHIFT";
                     Parent = items[ "keybind_holder" ];
                     Name = "\0";
+                    Visible = false;
                     Size = dim2(1, -12, 0, 0);
                     BackgroundTransparency = 1;
                     TextXAlignment = Enum.TextXAlignment.Left;
@@ -3365,95 +3472,265 @@ end
                 });                                  
             -- 
             
-            -- Mode Holder
-                items[ "dropdown" ] = library:create( "Frame" , {
-                    BorderColor3 = rgb(0, 0, 0);
+            -- Mode Holder: Lunaris: Evenesce's keybind menu: the key (click it, then press a key),
+            -- a Toggle / Hold / Always switch with a sliding accent, and Show in list
+                items[ "dropdown" ] = library:create( "TextButton" , {
                     Parent = library.items;
                     Name = "\0";
-                    BackgroundTransparency = 1;
+                    Text = "";
+                    AutoButtonColor = false;
+                    Visible = false;
                     Position = dim2(0, 0, 0, 0);
-                    Size = dim2(0, 0, 0, 0);
-                    BorderSizePixel = 0;
-                    AutomaticSize = Enum.AutomaticSize.X;
-                    BackgroundColor3 = rgb(0, 0, 0)
-                });
-                
-                items[ "inline" ] = library:create( "Frame" , {
-                    Parent = items[ "dropdown" ];
-                    Size = dim2(1, 0, 1, 0);
-                    Name = "\0";
-                    ClipsDescendants = true;
+                    Size = dim2(0, 200, 0, 86);
                     BorderColor3 = rgb(0, 0, 0);
                     BorderSizePixel = 0;
+                    ZIndex = 10;
                     BackgroundColor3 = rgb(22, 22, 24)
                 });
-                
-                library:create( "UIPadding" , {
-                    PaddingBottom = dim(0, 6);
-                    PaddingTop = dim(0, 3);
-                    PaddingLeft = dim(0, 3);
-                    Parent = items[ "inline" ]
-                });
-                
-                library:create( "UIListLayout" , {
-                    Parent = items[ "inline" ];
-                    Padding = dim(0, 5);
-                    SortOrder = Enum.SortOrder.LayoutOrder
-                });
-                
+
                 library:create( "UICorner" , {
-                    Parent = items[ "inline" ];
+                    Parent = items[ "dropdown" ];
+                    CornerRadius = dim(0, 6)
+                });
+
+                library:create( "UIStroke" , {
+                    Parent = items[ "dropdown" ];
+                    Color = rgb(44, 44, 46);
+                    ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+                });
+
+                items[ "key_box" ] = library:create( "TextButton" , {
+                    Parent = items[ "dropdown" ];
+                    Name = "\0";
+                    Text = "";
+                    AutoButtonColor = false;
+                    Position = dim2(0, 10, 0, 10);
+                    Size = dim2(1, -20, 0, 30);
+                    BorderColor3 = rgb(0, 0, 0);
+                    BorderSizePixel = 0;
+                    ZIndex = 11;
+                    BackgroundColor3 = rgb(33, 33, 35)
+                });
+
+                library:create( "UICorner" , {
+                    Parent = items[ "key_box" ];
+                    CornerRadius = dim(0, 5)
+                });
+
+                library:create( "ImageLabel" , {
+                    Parent = items[ "key_box" ];
+                    Name = "\0";
+                    Image = "keyboard";
+                    ImageColor3 = rgb(145, 145, 145);
+                    AnchorPoint = vec2(0, 0.5);
+                    Position = dim2(0, 10, 0.5, 0);
+                    Size = dim2(0, 14, 0, 14);
+                    BackgroundTransparency = 1;
+                    BorderSizePixel = 0;
+                    ZIndex = 12;
+                    BackgroundColor3 = rgb(255, 255, 255)
+                });
+
+                items[ "key_name" ] = library:create( "TextLabel" , {
+                    Parent = items[ "key_box" ];
+                    Name = "\0";
+                    FontFace = fonts.font;
+                    Text = "None";
+                    TextColor3 = rgb(245, 245, 245);
+                    TextSize = 14;
+                    TextXAlignment = Enum.TextXAlignment.Left;
+                    TextTruncate = Enum.TextTruncate.AtEnd;
+                    Position = dim2(0, 32, 0, 0);
+                    Size = dim2(1, -40, 1, 0);
+                    BackgroundTransparency = 1;
+                    BorderSizePixel = 0;
+                    ZIndex = 12;
+                    BackgroundColor3 = rgb(255, 255, 255)
+                });
+
+                items[ "mode_box" ] = library:create( "Frame" , {
+                    Parent = items[ "dropdown" ];
+                    Name = "\0";
+                    Position = dim2(0, 10, 0, 48);
+                    Size = dim2(1, -20, 0, 28);
+                    BorderColor3 = rgb(0, 0, 0);
+                    BorderSizePixel = 0;
+                    ZIndex = 11;
+                    BackgroundColor3 = rgb(33, 33, 35)
+                });
+
+                library:create( "UICorner" , {
+                    Parent = items[ "mode_box" ];
+                    CornerRadius = dim(0, 5)
+                });
+
+                items[ "mode_selector" ] = library:create( "Frame" , {
+                    Parent = items[ "mode_box" ];
+                    Name = "\0";
+                    Position = dim2(0, 2, 0, 2);
+                    Size = dim2(1 / 3, -4, 1, -4);
+                    BorderColor3 = rgb(0, 0, 0);
+                    BorderSizePixel = 0;
+                    ZIndex = 12;
+                    BackgroundColor3 = themes.preset.accent
+                }); library:apply_theme(items[ "mode_selector" ], "accent", "BackgroundColor3");
+
+                library:create( "UICorner" , {
+                    Parent = items[ "mode_selector" ];
                     CornerRadius = dim(0, 4)
                 });
-                
-                local options = {"Hold", "Toggle", "Always"}
-                
-                cfg.y_size = 20
-                for _, option in options do                        
+
+                local options = {"Toggle", "Hold", "Always"}
+
+                for index, option in options do
                     local name = library:create( "TextButton" , {
                         FontFace = fonts.font;
-                        TextColor3 = rgb(72, 72, 73);
+                        TextColor3 = rgb(145, 145, 145);
                         BorderColor3 = rgb(0, 0, 0);
                         Text = option;
-                        Parent = items[ "inline" ];
+                        Parent = items[ "mode_box" ];
                         Name = "\0";
-                        Size = dim2(0, 0, 0, 0);
+                        AutoButtonColor = false;
+                        Position = dim2((index - 1) / 3, 0, 0, 0);
+                        Size = dim2(1 / 3, 0, 1, 0);
                         BackgroundTransparency = 1;
-                        TextXAlignment = Enum.TextXAlignment.Left;
                         BorderSizePixel = 0;
-                        AutomaticSize = Enum.AutomaticSize.XY;
                         TextSize = 14;
+                        ZIndex = 13;
                         BackgroundColor3 = rgb(255, 255, 255)
                     }); cfg.hold_instances[option] = name
-                    library:apply_theme(name, "accent", "TextColor3")
-                    
-                    cfg.y_size += name.AbsoluteSize.Y
-
-                    library:create( "UIPadding" , {
-                        Parent = name;
-                        PaddingTop = dim(0, 1);
-                        PaddingRight = dim(0, 5);
-                        PaddingLeft = dim(0, 5)
-                    });
 
                     name.MouseButton1Click:Connect(function()
                         cfg.set(option)
-
-                        cfg.set_visible(false)
-
-                        cfg.open = false
                     end)
                 end
-            -- 
-        end 
-        
-        function cfg.modify_mode_color(path) -- ts so frikin tuff 💀
-            for _, v in cfg.hold_instances do 
-                v.TextColor3 = rgb(72, 72, 72)
-            end 
 
-            cfg.hold_instances[path].TextColor3 = themes.preset.accent
+                items[ "list_line" ] = library:create( "Frame" , {
+                    Parent = items[ "dropdown" ];
+                    Name = "\0";
+                    Visible = false;
+                    Position = dim2(0, 10, 0, 84);
+                    Size = dim2(1, -20, 0, 1);
+                    BorderColor3 = rgb(0, 0, 0);
+                    BorderSizePixel = 0;
+                    ZIndex = 11;
+                    BackgroundColor3 = rgb(36, 36, 37)
+                });
+
+                items[ "list_row" ] = library:create( "TextButton" , {
+                    Parent = items[ "dropdown" ];
+                    Name = "\0";
+                    Text = "";
+                    AutoButtonColor = false;
+                    Visible = false;
+                    Position = dim2(0, 10, 0, 92);
+                    Size = dim2(1, -20, 0, 24);
+                    BackgroundTransparency = 1;
+                    BorderSizePixel = 0;
+                    ZIndex = 11;
+                    BackgroundColor3 = rgb(255, 255, 255)
+                });
+
+                items[ "list_label" ] = library:create( "TextLabel" , {
+                    Parent = items[ "list_row" ];
+                    Name = "\0";
+                    FontFace = fonts.font;
+                    Text = "Show in list";
+                    TextColor3 = cfg.listed and rgb(245, 245, 245) or rgb(145, 145, 145);
+                    TextSize = 14;
+                    TextXAlignment = Enum.TextXAlignment.Left;
+                    Position = dim2(0, 2, 0, 0);
+                    Size = dim2(1, -30, 1, 0);
+                    BackgroundTransparency = 1;
+                    BorderSizePixel = 0;
+                    ZIndex = 12;
+                    BackgroundColor3 = rgb(255, 255, 255)
+                });
+
+                items[ "list_check" ] = library:create( "Frame" , {
+                    Parent = items[ "list_row" ];
+                    Name = "\0";
+                    AnchorPoint = vec2(1, 0.5);
+                    Position = dim2(1, -2, 0.5, 0);
+                    Size = dim2(0, 16, 0, 16);
+                    BorderColor3 = rgb(0, 0, 0);
+                    BorderSizePixel = 0;
+                    ZIndex = 12;
+                    BackgroundColor3 = rgb(33, 33, 35)
+                });
+
+                library:create( "UICorner" , {
+                    Parent = items[ "list_check" ];
+                    CornerRadius = dim(0, 4)
+                });
+
+                items[ "list_fill" ] = library:create( "Frame" , {
+                    Parent = items[ "list_check" ];
+                    Name = "\0";
+                    Size = dim2(1, 0, 1, 0);
+                    BackgroundTransparency = cfg.listed and 0 or 1;
+                    BorderColor3 = rgb(0, 0, 0);
+                    BorderSizePixel = 0;
+                    ZIndex = 13;
+                    BackgroundColor3 = themes.preset.accent
+                }); library:apply_theme(items[ "list_fill" ], "accent", "BackgroundColor3");
+
+                library:create( "UICorner" , {
+                    Parent = items[ "list_fill" ];
+                    CornerRadius = dim(0, 4)
+                });
+            --
         end
+
+        function cfg.modify_mode_color(path) -- Lunaris: the accent slides under the picked mode
+            local index = path == "Hold" and 2 or path == "Always" and 3 or 1
+            local picked = on_accent()
+
+            for option, label in cfg.hold_instances do
+                library:tween(label, {TextColor3 = option == path and picked or rgb(145, 145, 145)})
+            end
+
+            library:tween(items[ "mode_selector" ], {Position = dim2((index - 1) / 3, 2, 0, 2)})
+        end
+
+        -- the key's name in the menu, "None" when there is no key
+        function cfg.refresh_key()
+            local text = items[ "key" ].Text
+
+            items[ "key_name" ].Text = (text == nil or text == "" or text == "NONE" or text == "...") and "None" or text
+        end
+
+        -- Show in list: the keybind list leaves this one out while it is off
+        function cfg.set_listed(state, instant)
+            cfg.listed = state ~= false
+
+            if flags[cfg.flag] then
+                flags[cfg.flag].listed = cfg.listed
+            end
+
+            if instant then
+                items[ "list_fill" ].BackgroundTransparency = cfg.listed and 0 or 1
+            else
+                library:tween(items[ "list_fill" ], {BackgroundTransparency = cfg.listed and 0 or 1})
+            end
+
+            library:tween(items[ "list_label" ], {TextColor3 = cfg.listed and rgb(245, 245, 245) or rgb(145, 145, 145)})
+
+            if cfg.on_listed then
+                cfg.on_listed()
+            end
+        end
+
+        -- the keybind list wrapper calls this once it has given the keybind a row
+        function cfg.show_list()
+            cfg.has_list = true
+            items[ "list_line" ].Visible = true
+            items[ "list_row" ].Visible = true
+        end
+
+        items[ "list_row" ].MouseButton1Click:Connect(function()
+            cfg.set_listed(not cfg.listed)
+        end)
 
         function cfg.set_mode(mode) 
             cfg.mode = mode 
@@ -3497,59 +3774,97 @@ end
                     cfg.active = input.active
                 end
 
-                cfg.set_mode(cfg.mode) 
-            end 
+                if input.listed ~= nil then
+                    cfg.set_listed(input.listed ~= false, true)
+                end
+
+                cfg.set_mode(cfg.mode)
+            end
 
             cfg.callback(cfg.active)
 
             local text = tostring(cfg.key) ~= "Enums" and (keys[cfg.key] or tostring(cfg.key):gsub("Enum.", "")) or nil
             local __text = text and (tostring(text):gsub("KeyCode.", ""):gsub("UserInputType.", ""))
-            
+
             items[ "key" ].Text = __text
+
+            if not cfg.binding then
+                cfg.refresh_key()
+            end
+
+            -- Lunaris: the icon lights up while the keybind is on, and is dim with no key
+            local bound = typeof(cfg.key) == "EnumItem"
+
+            library:tween(items[ "key_icon" ], {ImageColor3 = cfg.active and bound and themes.preset.accent or bound and rgb(150, 150, 150) or rgb(86, 86, 87)})
 
             flags[cfg.flag] = {
                 mode = cfg.mode,
-                key = cfg.key, 
-                active = cfg.active
+                key = cfg.key,
+                active = cfg.active,
+                listed = cfg.listed
             }
         end
 
-        function cfg.set_visible(bool)
-            local layout = items[ "inline" ]:FindFirstChildOfClass("UIListLayout")
-            local scale = library.ui_scale or 1 -- Lunaris: sizes in the menu's own pixels (its phone scale)
-            local tall = max(cfg.y_size, layout and layout.AbsoluteContentSize.Y / scale + 9 or 0)
+        local function stop_binding()
+            if cfg.binding then
+                cfg.binding:Disconnect()
+                cfg.binding = nil
+            end
 
-            -- Lunaris: Reptillian's keybind menu: it slides 10 pixels down while everything fades in
-            library:popup(items[ "dropdown" ], items[ "keybind_holder" ], bool, {
-                size = dim_offset(max(items[ "keybind_holder" ].AbsoluteSize.X / scale, 64), tall)
-            })
+            cfg.refresh_key()
         end
-    
-        items[ "keybind_holder" ].MouseButton1Down:Connect(function()
-            -- Lunaris: phones have no keys, so a tap opens the mode menu instead of waiting for one
-            if library.is_mobile then
-                cfg.open = not cfg.open
-                cfg.set_visible(cfg.open)
+
+        function cfg.set_visible(bool)
+            if not bool then
+                stop_binding()
+            end
+
+            -- Lunaris: Evenesce's keybind menu, opening under the gear and facing right, with
+            -- Reptillian's slide and fade
+            library:popup(items[ "dropdown" ], items[ "keybind_holder" ], bool, {
+                size = dim_offset(200, cfg.has_list and 126 or 86)
+            })
+
+            if bool then
+                library:close_element(cfg)
+            end
+        end
+
+        cfg.hit_areas = {items[ "dropdown" ], items[ "keybind_holder" ]} -- a click anywhere else closes the menu
+
+        -- click the key, then press a key (Escape or Backspace clears it, a click cancels); phones
+        -- have no keys, so there it only shows the key
+        items[ "key_box" ].MouseButton1Click:Connect(function()
+            if library.is_mobile or cfg.binding then
                 return
             end
 
-            task.wait()
-            items[ "key" ].Text = "..."
+            items[ "key_name" ].Text = "..."
 
-            cfg.binding = library:connection(uis.InputBegan, function(keycode, game_event)
-                if keycode.UserInputType == Enum.UserInputType.Touch or keycode.UserInputType == Enum.UserInputType.MouseMovement then
-                    return -- Lunaris: a touch never becomes the key
+            cfg.binding = library:connection(uis.InputBegan, function(input)
+                local kind = input.UserInputType
+
+                if kind == Enum.UserInputType.Keyboard then
+                    local code = input.KeyCode
+
+                    stop_binding()
+                    cfg.set((code == Enum.KeyCode.Backspace or code == Enum.KeyCode.Escape) and Enum.KeyCode.Escape or code)
+                elseif kind == Enum.UserInputType.MouseButton2 or kind == Enum.UserInputType.MouseButton3 then
+                    stop_binding()
+                    cfg.set(kind)
+                elseif kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
+                    stop_binding()
                 end
-
-                cfg.set(keycode.KeyCode ~= Enum.KeyCode.Unknown and keycode.KeyCode or keycode.UserInputType)
-                
-                cfg.binding:Disconnect() 
-                cfg.binding = nil
             end)
         end)
 
+        items[ "keybind_holder" ].MouseButton1Down:Connect(function()
+            cfg.open = not cfg.open
+            cfg.set_visible(cfg.open)
+        end)
+
         items[ "keybind_holder" ].MouseButton2Down:Connect(function()
-            cfg.open = not cfg.open 
+            cfg.open = not cfg.open
 
             cfg.set_visible(cfg.open)
         end)
@@ -4258,12 +4573,258 @@ local clipboard = setclipboard or toclipboard
         if type(key_toasts) == "table" then
             for _, card in key_toasts do
                 if typeof(card) == "Instance" and card.Parent then
-                    offset += (card.AbsoluteSize.Y + 10)
+                    local tall = card:GetAttribute("Tall") or card.AbsoluteSize.Y -- Lunaris: the key toast's size once it settles
+
+                    if tall > 0 then
+                        offset += (tall + 10)
+                    end
                 end
             end
         end
 
         return offset
+    end
+
+    -- Lunaris: Reptillian's notifications, in the top right corner. A card grows in while it fades
+    -- in, counts its time down and shrinks an accent line under its text, then shrinks away; the
+    -- newest one is on top.
+    local notification_cards = {}
+    local notification_info = TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+    local placed_top
+
+    local function notification_holder()
+        local holder = library.notification_holder
+
+        if holder and holder.Parent then
+            return holder
+        end
+
+        placed_top = library:notification_top()
+
+        holder = library:create( "Frame" , {
+            Parent = library:overlay();
+            Name = "\0";
+            AnchorPoint = vec2(1, 0);
+            Position = dim2(1, -14, 0, placed_top);
+            Size = dim2(0, 320, 0, 0);
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            ZIndex = 100
+        });
+
+        library:create( "UIListLayout" , {
+            Parent = holder;
+            Padding = dim(0, 10);
+            HorizontalAlignment = Enum.HorizontalAlignment.Right;
+            SortOrder = Enum.SortOrder.LayoutOrder
+        });
+
+        library.notification_holder = holder
+
+        return holder
+    end
+
+    -- the cards start under the top bar, below any key system notice still on screen
+    local function place_notifications()
+        local holder = library.notification_holder
+
+        if not holder or not holder.Parent then
+            return
+        end
+
+        local top = library:notification_top()
+
+        if top ~= placed_top then
+            placed_top = top
+            library:tween(holder, {Position = dim2(1, -14, 0, top)})
+        end
+    end
+
+    function library:notification_card(title, text, duration)
+        if library.Unloaded then
+            return
+        end
+
+        library:overlay()
+
+        title = tostring(title or "Lunaris")
+        text = tostring(text or "")
+        duration = max(tonumber(duration) or 3, 0.5)
+
+        local holder = notification_holder()
+
+        place_notifications()
+
+        local card = library:create( "Frame" , {
+            Parent = holder;
+            Name = "\0";
+            AutomaticSize = Enum.AutomaticSize.XY;
+            ClipsDescendants = true;
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            BackgroundColor3 = rgb(22, 22, 24);
+            ZIndex = 100
+        });
+
+        local stroke = library:create( "UIStroke" , {
+            Parent = card;
+            Color = rgb(44, 44, 46);
+            Transparency = 1;
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        });
+
+        library:create( "UICorner" , {
+            Parent = card;
+            CornerRadius = dim(0, 6)
+        });
+
+        library:create( "UIPadding" , {
+            Parent = card;
+            PaddingTop = dim(0, 10);
+            PaddingBottom = dim(0, 25);
+            PaddingRight = dim(0, 10);
+            PaddingLeft = dim(0, 10)
+        });
+
+        local name = library:create( "TextLabel" , {
+            Parent = card;
+            Name = "\0";
+            FontFace = fonts.font;
+            Text = title;
+            TextColor3 = rgb(245, 245, 245);
+            TextTransparency = 1;
+            TextSize = 14;
+            TextXAlignment = Enum.TextXAlignment.Left;
+            TextTruncate = Enum.TextTruncate.AtEnd;
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            AutomaticSize = Enum.AutomaticSize.XY;
+            ZIndex = 101
+        });
+
+        library:create( "UIPadding" , {
+            Parent = name;
+            PaddingRight = dim(0, 46)
+        });
+
+        library:create( "UISizeConstraint" , {
+            Parent = name;
+            MaxSize = vec2(300, 60)
+        });
+
+        local info = library:create( "TextLabel" , {
+            Parent = card;
+            Name = "\0";
+            FontFace = fonts.small;
+            Text = text;
+            TextColor3 = rgb(145, 145, 145);
+            TextTransparency = 1;
+            TextSize = 14;
+            TextWrapped = true;
+            TextXAlignment = Enum.TextXAlignment.Left;
+            Position = dim2(0, 0, 0, 20);
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            AutomaticSize = Enum.AutomaticSize.XY;
+            Visible = text ~= "";
+            ZIndex = 101
+        });
+
+        library:create( "UISizeConstraint" , {
+            Parent = info;
+            MaxSize = vec2(300, 400)
+        });
+
+        local timer = library:create( "TextLabel" , {
+            Parent = card;
+            Name = "\0";
+            FontFace = fonts.small;
+            Text = string.format("%.1fs", duration);
+            TextColor3 = rgb(145, 145, 145);
+            TextTransparency = 1;
+            TextSize = 14;
+            TextXAlignment = Enum.TextXAlignment.Right;
+            AnchorPoint = vec2(1, 0);
+            Position = dim2(1, 0, 0, 0);
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            AutomaticSize = Enum.AutomaticSize.XY;
+            ZIndex = 101
+        });
+
+        local liner = library:create( "Frame" , {
+            Parent = card;
+            Name = "\0";
+            AnchorPoint = vec2(0, 1);
+            Position = dim2(0, 0, 1, 15);
+            Size = dim2(1, 0, 0, 5);
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            BackgroundColor3 = themes.preset.accent;
+            ZIndex = 101
+        }); library:apply_theme(liner, "accent", "BackgroundColor3");
+
+        library:create( "UICorner" , {
+            Parent = liner;
+            CornerRadius = dim(1, 0)
+        });
+
+        local entry = {card = card}
+
+        insert(notification_cards, 1, entry)
+
+        for index, other in notification_cards do
+            other.card.LayoutOrder = index
+        end
+
+        local function fade(value)
+            for object, property in {[card] = "BackgroundTransparency", [stroke] = "Transparency", [name] = "TextTransparency", [info] = "TextTransparency", [timer] = "TextTransparency", [liner] = "BackgroundTransparency"} do
+                tween_service:Create(object, notification_info, {[property] = value}):Play()
+            end
+        end
+
+        task.spawn(function()
+            task.wait()
+
+            if not card.Parent then
+                return
+            end
+
+            local k = holder.AbsoluteSize.X > 0 and holder.Size.X.Offset / holder.AbsoluteSize.X or 1
+            local full = card.AbsoluteSize * k
+
+            card.AutomaticSize = Enum.AutomaticSize.None
+            card.Size = dim2(0, 0, 0, 0)
+
+            fade(0)
+            tween_service:Create(card, notification_info, {Size = dim_offset(math.ceil(full.X), math.ceil(full.Y))}):Play()
+            tween_service:Create(liner, TweenInfo.new(duration, Enum.EasingStyle.Linear), {Size = dim2(0, 0, 0, 5)}):Play()
+
+            local started = os.clock()
+
+            while os.clock() - started < duration and card.Parent and not library.Unloaded do
+                timer.Text = string.format("%.1fs", max(0, duration - (os.clock() - started)))
+                place_notifications()
+                task.wait(0.05)
+            end
+
+            local index = find(notification_cards, entry)
+
+            if index then
+                remove(notification_cards, index)
+            end
+
+            if not card.Parent then
+                return
+            end
+
+            fade(1)
+            tween_service:Create(card, notification_info, {Size = dim2(0, 0, 0, 0)}):Play()
+            task.wait(notification_info.Time)
+            card:Destroy()
+        end)
+
+        return card
     end
 
     function library:Notify(params)
@@ -4276,13 +4837,19 @@ local clipboard = setclipboard or toclipboard
         end
 
         params = params or {}
-        library:overlay()
 
-        notifications:create_notification({
-            name = tostring(params.Title or params.title or params.Name or params.name or "Lunaris"),
-            info = tostring(params.Text or params.text or params.Content or params.Description or params.info or ""), -- Lunaris: Blossom's Description and Time too
-            lifetime = tonumber(params.Duration or params.duration or params.Time or params.lifetime) or 3,
-        })
+        return library:notification_card(
+            params.Title or params.title or params.Name or params.name or "Lunaris",
+            params.Text or params.text or params.Content or params.Description or params.info or "", -- Lunaris: Blossom's Description and Time too
+            params.Duration or params.duration or params.Time or params.lifetime or 3
+        )
+    end
+
+    -- Millenium's own notices (config saved and so on) use the same cards
+    function notifications:create_notification(options)
+        options = options or {}
+
+        return library:notification_card(options.name or "Lunaris", options.info or "", options.lifetime or 3)
     end
 --
 
@@ -4645,13 +5212,23 @@ local clipboard = setclipboard or toclipboard
         local row = library:add_keybind_row(options.name or options.Name or "Keybind")
         local set_base = keybind.set
 
+        local function update_row()
+            row.update(keybind.listed ~= false and key_text(keybind.key) or nil, keybind.active)
+        end
+
         function keybind.set(input)
             set_base(input)
-            row.update(key_text(keybind.key), keybind.active)
+            update_row()
+        end
+
+        keybind.on_listed = update_row -- Lunaris: Show in list, from the keybind menu
+
+        if keybind.show_list then
+            keybind.show_list()
         end
 
         config_flags[keybind.flag] = keybind.set
-        row.update(key_text(keybind.key), keybind.active)
+        update_row()
 
         return keybind
     end
@@ -4890,6 +5467,7 @@ local clipboard = setclipboard or toclipboard
         Fast = {W = 42, Z = 1},
         Smooth = {W = 26, Z = 1},
         Soft = {W = 19, Z = 1},
+        Gentle = {W = 15, Z = 1}, -- Lunaris: the scroll edge fades, so they fade in and out instead of snapping
     }
 
     local spring_eps = {number = 0.0015, UDim2 = 0.4}
@@ -5033,6 +5611,25 @@ local clipboard = setclipboard or toclipboard
     -- the veil straight back to almost clear.
     function library:page_switch(window, page, rest)
         local veil = window.items[ "global_fade" ]
+        local root = window.items[ "main" ]
+        local state = library:fade_state(root)
+
+        -- Lunaris: while the menu fades in or out, the new page joins that fade (the veil belongs to
+        -- the fade then), so it never shows at full strength over a see-through menu
+        if state == "showing" or state == "hiding" then
+            library:spring_snap(page, "Position", rest + dim2(0, 0, 0, 10))
+            library:spring(page, "Position", rest, "Soft")
+
+            task.defer(function()
+                local now = library:fade_state(root)
+
+                if now == "showing" or now == "hiding" then
+                    library:fade(root, now == "showing")
+                end
+            end)
+
+            return
+        end
 
         library:spring_snap(veil, "BackgroundTransparency", 0)
         library:spring(veil, "BackgroundTransparency", 1, "Soft")
@@ -5118,7 +5715,7 @@ local clipboard = setclipboard or toclipboard
             for index = 1, 2 do
                 if wanted[index] ~= shown[index] then
                     shown[index] = wanted[index]
-                    library:spring(fades[index], "BackgroundTransparency", wanted[index] and 0 or 1, "Fast")
+                    library:spring(fades[index], "BackgroundTransparency", wanted[index] and 0 or 1, "Gentle")
                 end
             end
         end
@@ -5189,7 +5786,7 @@ local clipboard = setclipboard or toclipboard
             for index = 1, 2 do
                 if wanted[index] ~= shown[index] then
                     shown[index] = wanted[index]
-                    library:spring(fades[index], "BackgroundTransparency", wanted[index] and 0 or 1, "Fast")
+                    library:spring(fades[index], "BackgroundTransparency", wanted[index] and 0 or 1, "Gentle")
                 end
             end
         end
@@ -5210,6 +5807,7 @@ local clipboard = setclipboard or toclipboard
 -- back to its own look. Like Neverlose's FadeGroup, a fade that starts while another is running
 -- keeps the real (resting) values, so fast clicks never leave anything half see-through.
     library.animation = TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+    library.window_animation = TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out) -- Lunaris: the menu's own hide and show, softer than the Quart
 
     local fade_properties = {
         Frame = {"BackgroundTransparency"},
@@ -5237,11 +5835,84 @@ local clipboard = setclipboard or toclipboard
         return group
     end
 
+    local fade_tweens = setmetatable({}, {__mode = "k"}) -- Lunaris: the fade tween each object is running
+
+    -- Lunaris: whatever left the frame or was hidden mid-fade (a tab switched away from while the
+    -- menu faded) stops fading and gets its own look back, so it can't come back see-through
+    local function fade_settle(group, keep)
+        for object, rest in group.resting do
+            if not keep[object] then
+                local tween = fade_tweens[object]
+
+                if tween then
+                    fade_tweens[object] = nil
+                    tween:Cancel()
+                end
+
+                for property, value in rest do
+                    pcall(function()
+                        object[property] = value
+                    end)
+                end
+
+                group.resting[object] = nil
+            end
+        end
+    end
+
+    -- Lunaris: only what can be seen fades. Hidden pages and lists keep their own look, and so do
+    -- rows scrolled out of a list's view (the whole Skins grid made every hide and show drag); a
+    -- page that shows up during a fade joins it (page_switch)
+    local function fade_targets(root)
+        local found = {root}
+
+        local function walk(parent)
+            local clip = parent:IsA("ScrollingFrame") and parent.ClipsDescendants
+            local left, top, right, bottom
+
+            if clip then
+                local at, size = parent.AbsolutePosition, parent.AbsoluteSize
+
+                left, top, right, bottom = at.X, at.Y, at.X + size.X, at.Y + size.Y
+            end
+
+            for _, child in parent:GetChildren() do
+                local gui = child:IsA("GuiObject")
+
+                if gui and not child.Visible then
+                    continue
+                end
+
+                if clip and gui then
+                    local at, size = child.AbsolutePosition, child.AbsoluteSize
+
+                    if at.Y > bottom or at.Y + size.Y < top or at.X > right or at.X + size.X < left then
+                        continue
+                    end
+                end
+
+                insert(found, child)
+
+                if not child:IsA("ViewportFrame") then
+                    walk(child)
+                end
+            end
+        end
+
+        walk(root)
+
+        return found
+    end
+
+    function library:fade_state(root)
+        local group = fade_groups[root]
+
+        return group and group.state or nil
+    end
+
     -- library:fade(root, show, info, done): done runs when the fade ends (before the resting
     -- values come back, for a fade out, so it can hide the frame first)
     function library:fade(root, show, info, done)
-        info = info or library.animation
-
         local group = fade_group(root, show and "hidden" or "shown")
 
         group.token += 1
@@ -5249,12 +5920,31 @@ local clipboard = setclipboard or toclipboard
         local token = group.token
         local resting = group.resting
         local fresh = (show and group.state == "hidden") or (not show and group.state == "shown")
-        local objects = root:GetDescendants()
+        local again = group.state == (show and "showing" or "hiding") -- Lunaris: the same fade started over (a new page joined it)
+        local objects = fade_targets(root)
 
-        insert(objects, root)
+        if again and done == nil then
+            done = group.done
+        end
+
+        if again and info == nil then
+            info = group.info -- Lunaris: it keeps its own timing too (the menu's softer fade)
+        end
+
+        info = info or library.animation
+        group.done = done
+        group.info = info
 
         if fresh then
             table.clear(resting)
+        else
+            local keep = {}
+
+            for _, object in objects do
+                keep[object] = true
+            end
+
+            fade_settle(group, keep)
         end
 
         for _, object in objects do
@@ -5295,7 +5985,7 @@ local clipboard = setclipboard or toclipboard
             for property, value in rest do
                 local target = show and value or 1
 
-                if show and new and value < 1 then
+                if new and value < 1 and (show or again) then -- Lunaris: something new in a fade out is hidden at once
                     object[property] = 1
                 end
 
@@ -5306,7 +5996,17 @@ local clipboard = setclipboard or toclipboard
             end
 
             if moves then
-                tween_service:Create(object, info, goal):Play()
+                local tween = tween_service:Create(object, info, goal)
+
+                fade_tweens[object] = tween
+
+                tween.Completed:Once(function()
+                    if fade_tweens[object] == tween then
+                        fade_tweens[object] = nil
+                    end
+                end)
+
+                tween:Play()
             end
         end
 
@@ -5318,6 +6018,7 @@ local clipboard = setclipboard or toclipboard
             end
 
             group.state = show and "shown" or "hidden"
+            group.done = nil
 
             if done then
                 pcall(done)
@@ -5377,7 +6078,8 @@ local clipboard = setclipboard or toclipboard
         local function spot(offset)
             local origin = anchor.AbsolutePosition - gui.AbsolutePosition
             local wide = holder.Size.X.Offset > 0 and holder.Size.X.Offset * scale or holder.AbsoluteSize.X
-            local x = clamp(origin.X, 4, max(4, gui.AbsoluteSize.X - wide - 4))
+            local left = options.align == "right" and origin.X + anchor.AbsoluteSize.X - wide or origin.X -- Lunaris: align = "right" lines its right edge up with the box's
+            local x = clamp(left, 4, max(4, gui.AbsoluteSize.X - wide - 4))
 
             return dim_offset(floor(x + 0.5), floor(origin.Y + anchor.AbsoluteSize.Y + offset * scale + 0.5))
         end
@@ -5776,9 +6478,9 @@ local clipboard = setclipboard or toclipboard
             -- Lunaris: the menu fades in and out (Reptillian's window fade)
             if bool then
                 toggle_base(true)
-                library:fade(items[ "main" ], true)
+                library:fade(items[ "main" ], true, library.window_animation)
             else
-                library:fade(items[ "main" ], false, nil, function()
+                library:fade(items[ "main" ], false, library.window_animation, function()
                     toggle_base(false)
 
                     if window.search then
@@ -5840,7 +6542,7 @@ local clipboard = setclipboard or toclipboard
 
         if library.Toggled then
             show_base(true)
-            library:fade(window.items[ "main" ], true)
+            library:fade(window.items[ "main" ], true, library.window_animation)
         end
 
         library:update_watermark()
@@ -6108,6 +6810,16 @@ local clipboard = setclipboard or toclipboard
             end
         end
 
+        -- Lunaris: a new pick only repaints the card it left and the card it lands on (a grid can
+        -- hold hundreds of cards)
+        local function repaint(before)
+            for _, card in cards do
+                if card.name == before or card.name == section.value then
+                    paint(card)
+                end
+            end
+        end
+
         function section.relayout()
             for _, card in cards do
                 card.button.Visible = query == "" or card.lower:find(query, 1, true) ~= nil
@@ -6143,7 +6855,7 @@ local clipboard = setclipboard or toclipboard
                 AnchorPoint = vec2(0.5, 0.5);
                 Position = typeof(params.image_position or params.ImagePosition) == "UDim2" and (params.image_position or params.ImagePosition) or dim2(0.5, 0, 0.5, -8); -- Lunaris: Blossom scripts pass numbers here, which are skipped
                 BorderColor3 = rgb(0, 0, 0);
-                Size = typeof(params.image_size or params.ImageSize) == "UDim2" and (params.image_size or params.ImageSize) or dim2(0, card_tall - 36, 0, card_tall - 36);
+                Size = typeof(params.image_size or params.ImageSize) == "UDim2" and (params.image_size or params.ImageSize) or dim2(1, -14, 0, card_tall - 34); -- Lunaris: as wide as the card, so a long gun fills it
                 BackgroundTransparency = 1;
                 BorderSizePixel = 0;
                 ScaleType = Enum.ScaleType.Fit;
@@ -6189,8 +6901,10 @@ local clipboard = setclipboard or toclipboard
             local card = {name = name, lower = name:lower(), button = button, label = label, accent = accent}
 
             button.MouseButton1Click:Connect(function()
+                local before = section.value
+
                 section.value = name
-                paint_all()
+                repaint(before)
                 callback(name)
             end)
 
@@ -6226,6 +6940,8 @@ local clipboard = setclipboard or toclipboard
 
             task.spawn(function()
                 while #pending > 0 do
+                    local started = os.clock()
+
                     for _ = 1, 24 do
                         local params = remove(pending, 1)
 
@@ -6237,6 +6953,10 @@ local clipboard = setclipboard or toclipboard
 
                         if not ok then
                             warn("[Lunaris] skin card: " .. tostring(problem))
+                        end
+
+                        if os.clock() - started > 0.004 then -- Lunaris: and at most 4 ms of a frame
+                            break
                         end
                     end
 
@@ -6276,8 +6996,10 @@ local clipboard = setclipboard or toclipboard
         end
 
         function section.set_skin(a, b)
+            local before = section.value
+
             section.value = arg(a, b)
-            paint_all()
+            repaint(before)
         end
 
         function section.snapshot()
@@ -7170,8 +7892,8 @@ local clipboard = setclipboard or toclipboard
         local items = element.items
 
         library:marquee(items[ "name" ], function()
-            return items[ "slider_object" ].AbsoluteSize.X - 5 - items[ "value" ].TextBounds.X - 18
-        end, {items[ "slider_object" ], items[ "value" ]})
+            return items[ "slider_object" ].AbsoluteSize.X - 5 - items[ "value_box" ].AbsoluteSize.X - 14
+        end, {items[ "slider_object" ], items[ "value_box" ]})
 
         return items[ "slider_object" ]
     end)
@@ -7211,6 +7933,10 @@ local clipboard = setclipboard or toclipboard
 
     wrap_element("keybind", "Keybind", function(element)
         local items = element.items
+
+        if rawget(element, "inline") then
+            return nil -- Lunaris: a gear on a toggle is found through the toggle's own row
+        end
 
         library:marquee(items[ "name" ], name_room(items[ "keybind_element" ], items[ "right_components" ]))
 
@@ -7984,7 +8710,7 @@ local clipboard = setclipboard or toclipboard
             end
 
             if type(value) == "table" and value.mode ~= nil and value.key ~= nil then
-                config[flag] = {active = value.active, mode = value.mode, key = tostring(value.key)}
+                config[flag] = {active = value.active, mode = value.mode, key = tostring(value.key), listed = value.listed}
             elseif type(value) == "table" and typeof(value.Color) == "Color3" then
                 config[flag] = {Color = value.Color:ToHex(), Transparency = value.Transparency or 0}
             elseif type(value) == "boolean" or type(value) == "number" or type(value) == "string" or type(value) == "table" then
@@ -8454,9 +9180,11 @@ local clipboard = setclipboard or toclipboard
             library:WatermarkVisible(state)
         end})
 
-        menu:toggle({name = "Keybind List", flag = "MenuKeybindList", default = true, callback = function(state)
-            library:KeybindListVisible(state)
-        end})
+        if not is_mobile then -- Lunaris: phones never show the keybind list, so they get no switch for it
+            menu:toggle({name = "Keybind List", flag = "MenuKeybindList", default = true, callback = function(state)
+                library:KeybindListVisible(state)
+            end})
+        end
 
         menu:toggle({name = "Toggle Button", flag = "MenuToggleButton", default = true, callback = function(state)
             library:PillVisible(state)
@@ -8520,6 +9248,7 @@ local clipboard = setclipboard or toclipboard
 do
     local compat = {
         info = setmetatable({}, {__mode = "k"}), -- element -> its section, rows, value and listeners
+        owners = setmetatable({}, {__mode = "k"}), -- Lunaris: row -> the element that made it
         pages = setmetatable({}, {__mode = "k"}), -- page -> its columns and sections
     }
 
@@ -8606,12 +9335,42 @@ do
             return
         end
 
+        -- Lunaris: a joint rests where its rig attachments meet, so a joint the game has bent (a neck
+        -- lowered or turned for aiming or the first-person camera) doesn't bend the avatar too
+        local function offset(joint)
+            local name = joint.Name .. "RigAttachment"
+            local from = joint.Part0:FindFirstChild(name)
+            local to = joint.Part1:FindFirstChild(name)
+
+            if from and to and from:IsA("Attachment") and to:IsA("Attachment") then
+                return from.CFrame * to.CFrame:Inverse()
+            end
+
+            return joint.C0 * joint.C1:Inverse()
+        end
+
+        -- Lunaris: every joint links its two parts both ways. Avatars on Roblox's newer joints have
+        -- AnimationConstraints instead of Motor6Ds; without them the arms and legs stayed where the
+        -- avatar was first made, about a stud too high
         local joints = {}
+
+        local function link(part0, part1, rest)
+            joints[part0] = joints[part0] or {}
+            joints[part1] = joints[part1] or {}
+            insert(joints[part0], {part1, rest})
+            insert(joints[part1], {part0, rest:Inverse()})
+        end
 
         for _, item in rig:GetDescendants() do
             if item:IsA("Motor6D") and item.Part0 and item.Part1 then
-                joints[item.Part0] = joints[item.Part0] or {}
-                insert(joints[item.Part0], item)
+                link(item.Part0, item.Part1, offset(item))
+            elseif item:IsA("AnimationConstraint") then
+                local from, to = item.Attachment0, item.Attachment1
+                local part0, part1 = from and from.Parent, to and to.Parent
+
+                if part0 and part1 and part0:IsA("BasePart") and part1:IsA("BasePart") then
+                    link(part0, part1, from.CFrame * to.CFrame:Inverse())
+                end
             end
         end
 
@@ -8625,11 +9384,11 @@ do
             index += 1
 
             for _, joint in joints[part] or {} do
-                local nxt = joint.Part1
+                local nxt = joint[1]
 
                 if not seen[nxt] then
                     seen[nxt] = true
-                    nxt.CFrame = part.CFrame * joint.C0 * joint.C1:Inverse()
+                    nxt.CFrame = part.CFrame * joint[2]
                     insert(queue, nxt)
                 end
             end
@@ -8891,6 +9650,27 @@ do
             focus = bounds.Position.Y
             span = size
             frame_model()
+
+            -- Lunaris: an avatar can finish scaling a moment after it is made, so it is posed again
+            for _, later in {0.15, 0.6, 1.5} do
+                task.delay(later, function()
+                    if model ~= built or not built.Parent or library.Unloaded then
+                        return
+                    end
+
+                    pcall(function()
+                        pose(built)
+                        fasten(built)
+                        built:PivotTo(CFrame.new())
+
+                        local again_bounds, again_size = built:GetBoundingBox()
+
+                        focus = again_bounds.Position.Y
+                        span = again_size
+                        frame_model()
+                    end)
+                end)
+            end
         end
 
         local function place(built, fake)
@@ -9135,6 +9915,7 @@ do
             for _, child in holder:GetChildren() do
                 if not before[child] and child:IsA("GuiObject") then
                     insert(info.frames, child)
+                    compat.owners[child] = info
                 end
             end
         end
@@ -9425,8 +10206,8 @@ do
         return element
     end
 
-    -- Toggle:Keybind: the key flips the toggle (Hold keeps it on while the key is down), and the
-    -- key box sits on its own row right under the toggle
+    -- Toggle:Keybind: the key flips the toggle (Hold keeps it on while the key is down), and a
+    -- gear on the toggle's own row opens the keybind menu
     function library:Keybind(params)
         params = arg_table(params)
 
@@ -9439,12 +10220,15 @@ do
             bind = owner ~= nil and owner.kind == "toggle"
         end
 
-        local keybind = section:keybind({
+        local inline = owner ~= nil and type(self.items) == "table" and self.items[ "right_components" ] ~= nil
+
+        local keybind = (inline and self or section):keybind({
             name = name,
             flag = params.Flag or (name .. "Key"),
             key = key_of(params.Default) or key_of(params.Key),
             mode = params.Mode or "Toggle",
             shown = params.Shown,
+            inline = inline, -- Lunaris: a gear on the element's own row, not a row of its own
             callback = function() end,
         })
 
@@ -9512,6 +10296,68 @@ do
         return keybind
     end
 
+    -- Lunaris: an element's rows (and rows made after them for it, like its keybind) move into one
+    -- group frame with no gap of its own, if they are the last rows of the section
+    local function reveal_group(owner, host)
+        if owner.group and owner.group.Parent then
+            return owner.group
+        end
+
+        local holder = host.items[ "elements" ]
+        local frames = owner.frames or {}
+
+        if #frames == 0 then
+            return nil
+        end
+
+        local rows = {}
+
+        for _, child in holder:GetChildren() do
+            if child:IsA("GuiObject") then
+                insert(rows, child)
+            end
+        end
+
+        local first = table.find(rows, frames[1])
+
+        if not first then
+            return nil
+        end
+
+        for index = first, #rows do
+            local made_by = compat.owners[rows[index]]
+
+            if made_by and made_by ~= owner then
+                return nil
+            end
+        end
+
+        local group = library:create( "Frame" , {
+            Parent = holder;
+            Name = "\0";
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            LayoutOrder = frames[1].LayoutOrder;
+            Size = dim2(1, 0, 0, 0);
+            AutomaticSize = Enum.AutomaticSize.Y
+        })
+
+        library:create( "UIListLayout" , {
+            Parent = group;
+            Padding = dim(0, 0);
+            SortOrder = Enum.SortOrder.LayoutOrder
+        })
+
+        for index = first, #rows do
+            rows[index].Parent = group
+        end
+
+        compat.owners[group] = owner
+        owner.group = group
+
+        return group
+    end
+
     -- Reveal: a box under the element with more elements in it, open while the element is on
     -- (or while When(value) says so), folding open and shut like Blossom's
     function library:Reveal(params)
@@ -9524,8 +10370,13 @@ do
             return nil
         end
 
+        -- Lunaris: in the element's group the box keeps its 10 pixel gap inside it, so it folds all
+        -- the way shut with no jump at the end (no side line, and the rows line up with the rest)
+        local group = reveal_group(owner, host)
+        local gap = group and 10 or 0
+
         local box = library:create( "Frame" , {
-            Parent = host.items[ "elements" ];
+            Parent = group or host.items[ "elements" ];
             Name = "\0";
             BackgroundTransparency = 1;
             BorderSizePixel = 0;
@@ -9534,27 +10385,15 @@ do
             Size = dim2(1, 0, 0, 0)
         })
 
-        local line = library:create( "Frame" , {
-            Parent = box;
-            Name = "\0";
-            BorderSizePixel = 0;
-            Position = dim2(0, 1, 0, 2);
-            Size = dim2(0, 2, 1, -4);
-            BackgroundColor3 = rgb(44, 44, 46)
-        })
-
-        library:create( "UICorner" , {
-            Parent = line;
-            CornerRadius = dim(0, 999)
-        })
+        compat.owners[box] = owner
 
         local inner = library:create( "Frame" , {
             Parent = box;
             Name = "\0";
             BackgroundTransparency = 1;
             BorderSizePixel = 0;
-            Position = dim2(0, 12, 0, 0);
-            Size = dim2(1, -12, 0, 0);
+            Position = dim2(0, 0, 0, gap);
+            Size = dim2(1, 0, 0, 0);
             AutomaticSize = Enum.AutomaticSize.Y
         })
 
@@ -9591,7 +10430,7 @@ do
         end
 
         local function goal()
-            return open and math.ceil(inner.AbsoluteSize.Y / (library.ui_scale or 1)) or 0
+            return open and math.ceil(inner.AbsoluteSize.Y / (library.ui_scale or 1)) + gap or 0
         end
 
         local function apply()
@@ -9603,9 +10442,14 @@ do
                 box.Visible = true
             end
 
-            library:tween(box, {Size = dim2(1, 0, 0, goal())}, Enum.EasingStyle.Quart, 0.3)
+            -- Lunaris: a taller box takes longer, so a long list never rushes open or shut
+            local target = goal()
+            local now = box.AbsoluteSize.Y / (library.ui_scale or 1)
+            local time = clamp(0.26 + abs(target - now) / 1000, 0.3, 0.65)
 
-            task.delay(0.32, function()
+            library:tween(box, {Size = dim2(1, 0, 0, target)}, Enum.EasingStyle.Quart, time)
+
+            task.delay(time + 0.02, function()
                 if mine ~= token then
                     return
                 end
@@ -9697,6 +10541,10 @@ do
 
         for _, frame in info and info.frames or {} do
             frame.Visible = state
+        end
+
+        if info and info.group then -- Lunaris: with its Reveal boxes
+            info.group.Visible = state
         end
     end
 
