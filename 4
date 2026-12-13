@@ -2013,6 +2013,21 @@ end
                 TextSize = 14;
                 BackgroundColor3 = rgb(255, 255, 255)
             });
+
+            -- Lunaris: Blossom's hit strip: the band under the name takes clicks and taps, so the
+            -- slider moves to wherever the track is clicked, not only where it is dragged
+            items[ "hit" ] = library:create( "TextButton" , {
+                Parent = items[ "slider_object" ];
+                Name = "\0";
+                Text = "";
+                AutoButtonColor = false;
+                Position = dim2(0, 0, 0, 21);
+                Size = dim2(1, 0, 0, 14);
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                ZIndex = 2;
+                BackgroundColor3 = rgb(255, 255, 255)
+            }); items[ "hit" ]:SetAttribute("no_fade", true)
         end
 
         local function fit_value()
@@ -2080,6 +2095,26 @@ end
             if input.UserInputType == Enum.UserInputType.Touch and items[ "slider" ].AbsoluteSize.X > 0 then
                 local size_x = clamp((input.Position.X - items[ "slider" ].AbsolutePosition.X) / items[ "slider" ].AbsoluteSize.X, 0, 1)
                 cfg.set(((cfg.max - cfg.min) * size_x) + cfg.min)
+            end
+        end)
+
+        -- Lunaris: a click or tap anywhere on the strip sets the value under it and grabs the
+        -- slider, and the fill glides there with the slider's own ease (Blossom's slider)
+        items[ "hit" ].InputBegan:Connect(function(input)
+            local kind = input.UserInputType
+
+            if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then
+                return
+            end
+
+            local track = items[ "slider" ]
+
+            cfg.dragging = true
+            cfg.drag_input = input
+            library:tween(items[ "value" ], {TextColor3 = rgb(255, 255, 255)}, Enum.EasingStyle.Quad, 0.2)
+
+            if track.AbsoluteSize.X > 0 then
+                cfg.set(((cfg.max - cfg.min) * clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)) + cfg.min)
             end
         end)
 
@@ -3617,68 +3652,17 @@ end
                     BackgroundColor3 = rgb(36, 36, 37)
                 });
 
-                items[ "list_row" ] = library:create( "TextButton" , {
-                    Parent = items[ "dropdown" ];
-                    Name = "\0";
-                    Text = "";
-                    AutoButtonColor = false;
-                    Visible = false;
-                    Position = dim2(0, 10, 0, 92);
-                    Size = dim2(1, -20, 0, 24);
-                    BackgroundTransparency = 1;
-                    BorderSizePixel = 0;
-                    ZIndex = 11;
-                    BackgroundColor3 = rgb(255, 255, 255)
-                });
+                -- Lunaris: Show in list is a dropdown row: the same check box, fill, check,
+                -- colors and hover as the rows in a dropdown list (library:option_row)
+                items[ "list_option" ] = library:option_row(items[ "dropdown" ], "Show in list", 11, function()
+                    return items[ "dropdown" ].Visible
+                end)
 
-                items[ "list_label" ] = library:create( "TextLabel" , {
-                    Parent = items[ "list_row" ];
-                    Name = "\0";
-                    FontFace = fonts.font;
-                    Text = "Show in list";
-                    TextColor3 = cfg.listed and rgb(245, 245, 245) or rgb(145, 145, 145);
-                    TextSize = 14;
-                    TextXAlignment = Enum.TextXAlignment.Left;
-                    Position = dim2(0, 2, 0, 0);
-                    Size = dim2(1, -30, 1, 0);
-                    BackgroundTransparency = 1;
-                    BorderSizePixel = 0;
-                    ZIndex = 12;
-                    BackgroundColor3 = rgb(255, 255, 255)
-                });
-
-                items[ "list_check" ] = library:create( "Frame" , {
-                    Parent = items[ "list_row" ];
-                    Name = "\0";
-                    AnchorPoint = vec2(1, 0.5);
-                    Position = dim2(1, -2, 0.5, 0);
-                    Size = dim2(0, 16, 0, 16);
-                    BorderColor3 = rgb(0, 0, 0);
-                    BorderSizePixel = 0;
-                    ZIndex = 12;
-                    BackgroundColor3 = rgb(33, 33, 35)
-                });
-
-                library:create( "UICorner" , {
-                    Parent = items[ "list_check" ];
-                    CornerRadius = dim(0, 4)
-                });
-
-                items[ "list_fill" ] = library:create( "Frame" , {
-                    Parent = items[ "list_check" ];
-                    Name = "\0";
-                    Size = dim2(1, 0, 1, 0);
-                    BackgroundTransparency = cfg.listed and 0 or 1;
-                    BorderColor3 = rgb(0, 0, 0);
-                    BorderSizePixel = 0;
-                    ZIndex = 13;
-                    BackgroundColor3 = themes.preset.accent
-                }); library:apply_theme(items[ "list_fill" ], "accent", "BackgroundColor3");
-
-                library:create( "UICorner" , {
-                    Parent = items[ "list_fill" ];
-                    CornerRadius = dim(0, 4)
-                });
+                items[ "list_row" ] = items[ "list_option" ].button
+                items[ "list_row" ].Visible = false
+                items[ "list_row" ].Position = dim2(0, 10, 0, 93)
+                items[ "list_row" ].Size = dim2(1, -20, 0, library.option_slot)
+                items[ "list_option" ].set_state(cfg.listed, true)
             --
         end
 
@@ -3708,13 +3692,7 @@ end
                 flags[cfg.flag].listed = cfg.listed
             end
 
-            if instant then
-                items[ "list_fill" ].BackgroundTransparency = cfg.listed and 0 or 1
-            else
-                library:tween(items[ "list_fill" ], {BackgroundTransparency = cfg.listed and 0 or 1})
-            end
-
-            library:tween(items[ "list_label" ], {TextColor3 = cfg.listed and rgb(245, 245, 245) or rgb(145, 145, 145)})
+            items[ "list_option" ].set_state(cfg.listed, instant) -- the box fills and checks like a dropdown row
 
             if cfg.on_listed then
                 cfg.on_listed()
@@ -3822,7 +3800,7 @@ end
             -- Lunaris: Evenesce's keybind menu, opening under the gear and facing right, with
             -- Reptillian's slide and fade
             library:popup(items[ "dropdown" ], items[ "keybind_holder" ], bool, {
-                size = dim_offset(200, cfg.has_list and 126 or 86)
+                size = dim_offset(200, cfg.has_list and 121 or 86)
             })
 
             if bool then
@@ -5807,7 +5785,7 @@ local clipboard = setclipboard or toclipboard
 -- back to its own look. Like Neverlose's FadeGroup, a fade that starts while another is running
 -- keeps the real (resting) values, so fast clicks never leave anything half see-through.
     library.animation = TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-    library.window_animation = TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out) -- Lunaris: the menu's own hide and show, softer than the Quart
+    library.window_animation = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out) -- Lunaris: the menu's own hide and show, between the snappy Quart and a slow fade
 
     local fade_properties = {
         Frame = {"BackgroundTransparency"},
@@ -6049,6 +6027,42 @@ local clipboard = setclipboard or toclipboard
     -- the bottom of their box and slide 10 pixels down while fading in, and slide up as they fade out
     local popups = setmetatable({}, {__mode = "k"})
 
+    -- Lunaris: ZIndex is Global, so a popup has to outrank everything in the window, including
+    -- what scripts draw there (the avatar preview and its ESP boxes reach 11). Each popup and
+    -- everything in it is lifted by popup_lift once, and so is anything added to it later.
+    library.popup_lift = 20
+
+    local lifted = setmetatable({}, {__mode = "k"})
+
+    local function lift_one(object)
+        if lifted[object] or not object:IsA("GuiObject") then
+            return
+        end
+
+        lifted[object] = true
+        object.ZIndex += library.popup_lift
+    end
+
+    local function lift_popup(holder)
+        if lifted[holder] then
+            return
+        end
+
+        lift_one(holder)
+
+        for _, object in holder:GetDescendants() do
+            lift_one(object)
+        end
+
+        holder.DescendantAdded:Connect(function(object)
+            task.defer(function() -- once library:create has given it its own ZIndex
+                if object.Parent then
+                    lift_one(object)
+                end
+            end)
+        end)
+    end
+
     function library:popup(holder, anchor, show, options)
         options = options or {}
         show = show and true or false
@@ -6085,6 +6099,8 @@ local clipboard = setclipboard or toclipboard
         end
 
         if show then
+            lift_popup(holder)
+
             if options.parent then
                 holder.Parent = options.parent
             end
@@ -6797,16 +6813,23 @@ local clipboard = setclipboard or toclipboard
 
         section.grid = grid
 
-        local function paint(card)
+        local function paint(card, instant)
             local on = card.name == section.value
+
+            if instant then -- Lunaris: a new card takes its look at once, with no tween per card
+                card.label.TextColor3 = on and rgb(245, 245, 245) or rgb(72, 72, 73)
+                card.accent.BackgroundTransparency = on and 0 or 1
+
+                return
+            end
 
             library:tween(card.label, {TextColor3 = on and rgb(245, 245, 245) or rgb(72, 72, 73)})
             library:tween(card.accent, {BackgroundTransparency = on and 0 or 1})
         end
 
-        local function paint_all()
+        local function paint_all(instant)
             for _, card in cards do
-                paint(card)
+                paint(card, instant)
             end
         end
 
@@ -6927,7 +6950,7 @@ local clipboard = setclipboard or toclipboard
             end
 
             button.Visible = query == "" or card.lower:find(query, 1, true) ~= nil
-            paint(card)
+            paint(card, true)
         end
 
         -- Cards are built a batch per frame so long skin lists don't freeze the game
@@ -6938,7 +6961,10 @@ local clipboard = setclipboard or toclipboard
 
             building = true
 
-            task.spawn(function()
+            -- Lunaris: deferred, so a script adding hundreds of cards in a loop queues them all
+            -- before any is built. Spawned at once, each card was built on the spot and every card
+            -- so far tweened again (hundreds of thousands of tweens, a freeze of several seconds).
+            task.defer(function()
                 while #pending > 0 do
                     local started = os.clock()
 
@@ -6966,7 +6992,7 @@ local clipboard = setclipboard or toclipboard
                 end
 
                 building = false
-                paint_all()
+                paint_all(true)
             end)
         end
 
