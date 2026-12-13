@@ -1286,6 +1286,16 @@ end
         end 
     --
 
+    -- Lunaris: every section's height fit, so all of them can be fitted again when the menu shows,
+    -- a tab opens or the phone scale changes (library:refresh_layout)
+    library.section_fits = {}
+
+    function library:refit_sections()
+        for _, fit in library.section_fits do
+            pcall(fit)
+        end
+    end
+
     function library:section(properties)
         local cfg = {
             name = properties.name or properties.Name or "section"; 
@@ -1370,11 +1380,41 @@ end
             -- Lunaris: header (35) + top gap (10) + elements + bottom gap. The elements frame ends
             -- with 15 pixels of padding, so +42 leaves the same 10 pixel gap under the last element
             -- as above the first one.
-            local function fit_height() -- in the menu's own pixels: a phone's smaller menu scale cut sections short
-                items[ "outline" ].Size = dim2(0, 0, 0, math.ceil(items[ "elements" ].AbsoluteSize.Y / (library.ui_scale or 1) - 0.01) + 42)
+            -- The height is in the menu's own pixels. A ruler 100 menu pixels tall is measured in the
+            -- same layout as the elements, so the height is right at any phone scale, even one set
+            -- while the menu was hidden (a hidden menu gets no size signals when its scale changes).
+            items[ "ruler" ] = library:create( "Frame" , {
+                Parent = items[ "inline" ];
+                Name = "\0";
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Size = dim2(0, 0, 0, 100);
+                BackgroundColor3 = rgb(255, 255, 255)
+            }); items[ "ruler" ]:SetAttribute("no_fade", true)
+
+            local function fit_height()
+                local ruler = items[ "ruler" ].AbsoluteSize.Y
+
+                -- a section in a tab that is not open is not laid out: it keeps its height until it is
+                if ruler <= 0 then
+                    return
+                end
+
+                local height = math.ceil(items[ "elements" ].AbsoluteSize.Y / (ruler / 100) - 0.01) + 42
+
+                if items[ "outline" ].Size.Y.Offset ~= height then
+                    items[ "outline" ].Size = dim2(0, 0, 0, height)
+                end
             end
 
             items[ "elements" ]:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit_height)
+            items[ "ruler" ]:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit_height)
+            library.section_fits[ items[ "outline" ] ] = fit_height
+
+            items[ "outline" ].Destroying:Connect(function()
+                library.section_fits[ items[ "outline" ] ] = nil
+            end)
+
             fit_height()
 
             items[ "button" ] = library:create( "TextButton" , {
@@ -4598,6 +4638,14 @@ local clipboard = setclipboard or toclipboard
             SortOrder = Enum.SortOrder.LayoutOrder
         });
 
+        if is_mobile then -- Lunaris: smaller on phones, like the watermark
+            library:create( "UIScale" , {
+                Parent = holder;
+                Name = "\0";
+                Scale = 0.72
+            });
+        end
+
         library.notification_holder = holder
 
         return holder
@@ -4875,6 +4923,14 @@ local clipboard = setclipboard or toclipboard
             PaddingRight = dim(0, 10);
             PaddingLeft = dim(0, 10)
         });
+
+        if is_mobile then -- Lunaris: a bit smaller on phones
+            library:create( "UIScale" , {
+                Parent = mark;
+                Name = "\0";
+                Scale = 0.8
+            });
+        end
 
         local text = library:create( "TextLabel" , {
             FontFace = fonts.font;
@@ -5220,7 +5276,7 @@ local clipboard = setclipboard or toclipboard
         end
 
         local viewport = camera.ViewportSize
-        local size = is_mobile and 52 or 60
+        local size = is_mobile and 44 or 60 -- Lunaris: a bit smaller on phones
 
         local button = library:create( "TextButton" , {
             Parent = library:overlay();
@@ -5589,6 +5645,8 @@ local clipboard = setclipboard or toclipboard
     -- covered page. Setting the value alone left the old spring running, so the next frame jumped
     -- the veil straight back to almost clear.
     function library:page_switch(window, page, rest)
+        task.defer(library.refit_sections, library) -- Lunaris: the new page's sections fit their elements
+
         local veil = window.items[ "global_fade" ]
         local root = window.items[ "main" ]
         local state = library:fade_state(root)
@@ -5617,6 +5675,24 @@ local clipboard = setclipboard or toclipboard
         library:spring(page, "Position", rest, "Soft")
     end
 
+    -- Lunaris: a menu built or rescaled while hidden gets no size signals, so its sections and the
+    -- tab background are fitted again whenever it shows or the phone scale changes
+    function library:refresh_layout(window)
+        task.defer(function()
+            if library.Unloaded then
+                return
+            end
+
+            library:refit_sections()
+
+            window = window or library.Window
+
+            if type(window) == "table" and window.tab_button and window.items and window.items[ "tab_indicator" ] then
+                library:select_tab_button(window, window.tab_button, true)
+            end
+        end)
+    end
+
     -- Blossom's tab background: one frame that slides from the old tab to the new one
     function library:select_tab_button(window, button, instant)
         local items = window.items
@@ -5626,8 +5702,13 @@ local clipboard = setclipboard or toclipboard
             return
         end
 
+        -- in the menu's own pixels: the background's own height (35) says how big a menu pixel is
+        -- on this screen, measured in the same layout as the tab (the phone scale)
         local function goal()
-            return dim2(0, 10, 0, floor((button.AbsolutePosition.Y - items[ "button_holder" ].AbsolutePosition.Y) / (library.ui_scale or 1) + 0.5)) -- in the menu's own pixels (its phone scale)
+            local tall = indicator.AbsoluteSize.Y
+            local scale = tall > 0 and tall / max(indicator.Size.Y.Offset, 1) or (library.ui_scale or 1)
+
+            return dim2(0, 10, 0, floor((button.AbsolutePosition.Y - items[ "button_holder" ].AbsolutePosition.Y) / scale + 0.5))
         end
 
         window.tab_button = button
@@ -6498,6 +6579,7 @@ local clipboard = setclipboard or toclipboard
             -- Lunaris: the menu fades in and out (Reptillian's window fade)
             if bool then
                 toggle_base(true)
+                library:refresh_layout(window)
                 library:fade(items[ "main" ], true, library.window_animation)
             else
                 library:fade(items[ "main" ], false, library.window_animation, function()
@@ -6562,6 +6644,7 @@ local clipboard = setclipboard or toclipboard
 
         if library.Toggled then
             show_base(true)
+            library:refresh_layout(window)
             library:fade(window.items[ "main" ], true, library.window_animation)
         end
 
@@ -9319,8 +9402,14 @@ do
                 scale = clamp(scale * library.mobile_scale, 0.5, 1)
             end
 
+            local changed = library.ui_scale ~= scale or scaler.Scale ~= scale
+
             library.ui_scale = scale
             scaler.Scale = scale
+
+            if changed then
+                library:refresh_layout(window)
+            end
 
             -- the window as it is now (it can be resized), so it always stays on the screen
             local room_x = max(0, view.X - main.Size.X.Offset * scale)
