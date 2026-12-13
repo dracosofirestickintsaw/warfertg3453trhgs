@@ -1370,8 +1370,8 @@ end
             -- Lunaris: header (35) + top gap (10) + elements + bottom gap. The elements frame ends
             -- with 15 pixels of padding, so +42 leaves the same 10 pixel gap under the last element
             -- as above the first one.
-            local function fit_height()
-                items[ "outline" ].Size = dim2(0, 0, 0, math.ceil(items[ "elements" ].AbsoluteSize.Y) + 42)
+            local function fit_height() -- in the menu's own pixels: a phone's smaller menu scale cut sections short
+                items[ "outline" ].Size = dim2(0, 0, 0, math.ceil(items[ "elements" ].AbsoluteSize.Y / (library.ui_scale or 1) - 0.01) + 42)
             end
 
             items[ "elements" ]:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit_height)
@@ -5627,7 +5627,7 @@ local clipboard = setclipboard or toclipboard
         end
 
         local function goal()
-            return dim2(0, 10, 0, floor(button.AbsolutePosition.Y - items[ "button_holder" ].AbsolutePosition.Y + 0.5))
+            return dim2(0, 10, 0, floor((button.AbsolutePosition.Y - items[ "button_holder" ].AbsolutePosition.Y) / (library.ui_scale or 1) + 0.5)) -- in the menu's own pixels (its phone scale)
         end
 
         window.tab_button = button
@@ -6140,10 +6140,12 @@ local clipboard = setclipboard or toclipboard
         local position, size = dim2(0, 0, 0, 0), dim2(1, 0, 1, 0)
 
         if holder then
-            local spot = object.AbsolutePosition - holder.AbsolutePosition
+            local scale = library.ui_scale or 1 -- in the menu's own pixels (its phone scale)
+            local spot = (object.AbsolutePosition - holder.AbsolutePosition) / scale
+            local span = object.AbsoluteSize / scale
 
             position = dim_offset(floor(spot.X - grow + 0.5), floor(spot.Y - grow + 0.5))
-            size = dim_offset(floor(object.AbsoluteSize.X + grow * 2 + 0.5), floor(object.AbsoluteSize.Y + grow * 2 + 0.5))
+            size = dim_offset(floor(span.X + grow * 2 + 0.5), floor(span.Y + grow * 2 + 0.5))
         end
 
         local glow = library:create( "Frame" , {
@@ -6308,9 +6310,10 @@ local clipboard = setclipboard or toclipboard
                 return
             end
 
+            local scale = library.ui_scale or 1 -- room() and every size here are in the menu's own pixels (its phone scale)
             local ok, value = pcall(room)
             local space = (ok and type(value) == "number") and floor(value + 0.5) or 0
-            local wide = math.ceil(label.TextBounds.X)
+            local wide = math.ceil(label.TextBounds.X / scale - 0.01)
 
             entry.space = max(space, 1)
             entry.wide = max(wide, 1)
@@ -6336,9 +6339,9 @@ local clipboard = setclipboard or toclipboard
 
             -- pixel sizes only: a label that grows to fit its text must never grow to fit the pane.
             -- The pane is one text line tall, placed where the label draws its line.
-            local line = max(math.ceil(label.TextBounds.Y), 1)
+            local line = max(math.ceil(label.TextBounds.Y / scale - 0.01), 1)
             local pad = label:FindFirstChildOfClass("UIPadding")
-            local content = label.AbsoluteSize.Y - (pad and (pad.PaddingTop.Offset + pad.PaddingBottom.Offset) or 0)
+            local content = label.AbsoluteSize.Y / scale - (pad and (pad.PaddingTop.Offset + pad.PaddingBottom.Offset) or 0)
             local top = 0
 
             if label.TextYAlignment == Enum.TextYAlignment.Center then
@@ -6696,7 +6699,7 @@ local clipboard = setclipboard or toclipboard
 
         -- a long section name scrolls (Neverlose's marquee)
         library:marquee(items[ "section_title" ], function()
-            return items[ "button" ].AbsoluteSize.X - 50 - (items[ "toggle" ] and 50 or 0)
+            return items[ "button" ].AbsoluteSize.X / (library.ui_scale or 1) - 50 - (items[ "toggle" ] and 50 or 0)
         end, {items[ "button" ]})
 
         library:search_add("Section", section.name, section, items[ "outline" ], 7, 0)
@@ -7436,8 +7439,9 @@ local clipboard = setclipboard or toclipboard
         local function fit_bar(instant)
             measure.Text = input.Text ~= "" and input.Text or input.PlaceholderText
 
-            local width = math.ceil(max(measure.TextBounds.X, measure.AbsoluteSize.X))
-            local room = list.AbsoluteSize.X
+            local scale = library.ui_scale or 1 -- Lunaris: in the menu's own pixels (its phone scale)
+            local width = math.ceil(max(measure.TextBounds.X, measure.AbsoluteSize.X) / scale - 0.01)
+            local room = list.AbsoluteSize.X / scale
             local goal = room > 0 and min(width + 48, room) or width + 48
             local field = max(width + 6, 0)
 
@@ -7526,11 +7530,11 @@ local clipboard = setclipboard or toclipboard
             });
 
             library:marquee(name, function()
-                return name.AbsoluteSize.X
+                return name.AbsoluteSize.X / (library.ui_scale or 1)
             end, {name})
 
             library:marquee(where, function()
-                return where.AbsoluteSize.X
+                return where.AbsoluteSize.X / (library.ui_scale or 1)
             end, {where})
 
             local data = {entry = entry, row = row, shown = true}
@@ -7877,7 +7881,7 @@ local clipboard = setclipboard or toclipboard
         local layout = right and right:FindFirstChildOfClass("UIListLayout")
 
         return function()
-            return row.AbsoluteSize.X - 5 - (layout and layout.AbsoluteContentSize.X or 0) - 8
+            return (row.AbsoluteSize.X - (layout and layout.AbsoluteContentSize.X or 0)) / (library.ui_scale or 1) - 5 - 8
         end, {row, layout}
     end
 
@@ -7919,7 +7923,7 @@ local clipboard = setclipboard or toclipboard
         local items = element.items
 
         library:marquee(items[ "name" ], function()
-            return items[ "slider_object" ].AbsoluteSize.X - 5 - items[ "value_box" ].AbsoluteSize.X - 14
+            return (items[ "slider_object" ].AbsoluteSize.X - items[ "value_box" ].AbsoluteSize.X) / (library.ui_scale or 1) - 5 - 14
         end, {items[ "slider_object" ], items[ "value_box" ]})
 
         return items[ "slider_object" ]
@@ -7934,7 +7938,7 @@ local clipboard = setclipboard or toclipboard
         -- the pick scrolls inside the box, left of the arrow (8 pixels in, the 16 pixel arrow 8 from
         -- the right, and a 6 pixel gap)
         library:marquee(items[ "sub_text" ], function()
-            return items[ "dropdown" ].AbsoluteSize.X - 2 - 8 - 16 - 8 - 6
+            return items[ "dropdown" ].AbsoluteSize.X / (library.ui_scale or 1) - 2 - 8 - 16 - 8 - 6
         end, {items[ "dropdown" ]})
 
         return items[ "dropdown_object" ]
@@ -7952,7 +7956,7 @@ local clipboard = setclipboard or toclipboard
         local items = element.items
 
         library:marquee(items[ "name" ], function()
-            return items[ "textbox" ].AbsoluteSize.X - 10
+            return items[ "textbox" ].AbsoluteSize.X / (library.ui_scale or 1) - 10
         end, {items[ "textbox" ]})
 
         return items[ "textbox" ]
@@ -7974,7 +7978,7 @@ local clipboard = setclipboard or toclipboard
         local items = element.items
 
         library:marquee(items[ "name" ], function()
-            return items[ "button" ].AbsoluteSize.X - 12
+            return items[ "button" ].AbsoluteSize.X / (library.ui_scale or 1) - 12
         end, {items[ "button" ]}, 6)
 
         return items[ "button" ], 4, 0
@@ -8024,7 +8028,7 @@ local clipboard = setclipboard or toclipboard
 
                 if name then
                     library:marquee(name, function()
-                        return button.AbsoluteSize.X - 12
+                        return button.AbsoluteSize.X / (library.ui_scale or 1) - 12
                     end, {button}, 6)
                 end
             end
@@ -8259,7 +8263,7 @@ local clipboard = setclipboard or toclipboard
         end)
 
         library:marquee(row.text, function()
-            return row.button.AbsoluteSize.X - 28 - 4
+            return row.button.AbsoluteSize.X / (library.ui_scale or 1) - 28 - 4
         end, {row.button})
 
         return row
@@ -8532,14 +8536,15 @@ local clipboard = setclipboard or toclipboard
         local sized = false
 
         local function fit_tab(instant)
-            local width = math.ceil(measure.TextBounds.X)
+            local scale = library.ui_scale or 1 -- Lunaris: in the menu's own pixels (its phone scale)
+            local width = math.ceil(measure.TextBounds.X / scale - 0.01)
 
             if width <= 0 then
                 return
             end
 
             local target = width + 48
-            local most = holder.AbsoluteSize.X
+            local most = holder.AbsoluteSize.X / scale
 
             if most > 0 then
                 target = min(target, most)
