@@ -2204,7 +2204,7 @@ end
 
             width = options.width or 150; -- Lunaris: kept for old scripts; the box is as wide as the section now (Reptillian)
             searchbar = not (options.searchbarenabled == false or options.SearchBarEnabled == false or options.searchbar == false or options.Searchbar == false); -- Lunaris: Reptillian's "Search.." box is always at the top of the open list
-            max_size = options.max_size or options.maxsize or options.MaxSize or 120; -- Lunaris: Reptillian's list height (MaxSize 120)
+            max_size = options.max_size or options.maxsize or options.MaxSize; -- Lunaris: unless given, the open list fits exactly 4 options (set below)
 
             -- Ignore these
             open = false;
@@ -2452,11 +2452,13 @@ end
 
         -- Lunaris: rows are 24 pixels (Reptillian's 18 pixel box and 6 pixel gap). The list is only
         -- as tall as the rows it shows (with the search box and padding around them), up to max_size
-        -- (120), so a short list has no empty space under it; the rows a search hides fold away
+        -- (4 rows), so a short list has no empty space under it; the rows a search hides fold away
         -- (Exponential Out, 0.4 seconds).
         local option_slot = library.option_slot
         local header = cfg.searchbar and 40 or 15
         local around = cfg.searchbar and 45 or 20
+
+        cfg.max_size = cfg.max_size or around + 4 * option_slot
 
         function cfg.fit_height(count, query)
             return clamp(around + count * option_slot, header, cfg.max_size)
