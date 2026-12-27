@@ -2628,6 +2628,10 @@ end
 
         cfg.hit_areas = {items[ "dropdown_holder" ], items[ "dropdown" ]} -- Lunaris: a click anywhere else closes the list
 
+        library:wheel_rows(items[ "options" ], function() -- Lunaris: one notch of the wheel is one row
+            return cfg.open
+        end)
+
         if cfg.seperator then
             library:create( "Frame" , {
                 AnchorPoint = vec2(0, 1);
@@ -8390,6 +8394,91 @@ local clipboard = setclipboard or toclipboard
 
         library:close_element()
     end)
+
+    -- The mouse wheel over a list of option rows: the game moves it 100 pixels a notch, which is
+    -- more than the 4 rows it shows. Here one notch is one row, two when the wheel is spun fast.
+    -- The game starts its own glide a frame after the notch, and setting CanvasPosition on the
+    -- frames after it cancels that. Dragging the bar and touch stay the game's own.
+    local wheel = {lists = {}, last = 0}
+
+    local function on_screen(object)
+        while object do
+            if object:IsA("GuiObject") and not object.Visible or object:IsA("LayerCollector") and not object.Enabled then
+                return false
+            end
+
+            object = object.Parent
+        end
+
+        return true
+    end
+
+    local function wheel_stop()
+        if wheel.link then
+            wheel.link:Disconnect()
+        end
+
+        wheel.link = nil
+        wheel.scroll = nil
+    end
+
+    local function wheel_step(delta)
+        local scroll = wheel.scroll
+
+        if not scroll or not scroll.Parent or uis:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+            wheel_stop()
+            return
+        end
+
+        local most = max(scroll.AbsoluteCanvasSize.Y - scroll.AbsoluteWindowSize.Y, 0)
+
+        wheel.goal = clamp(wheel.goal, 0, most)
+        wheel.now += (wheel.goal - wheel.now) * (1 - math.exp(-18 * delta))
+        wheel.frames += 1
+
+        if math.abs(wheel.goal - wheel.now) < 0.5 and wheel.frames > 3 then
+            scroll.CanvasPosition = vec2(0, wheel.goal)
+            wheel_stop()
+            return
+        end
+
+        scroll.CanvasPosition = vec2(0, wheel.now)
+    end
+
+    -- library:wheel_rows(scroll, is_open): is_open() is given by lists that pop up over the page,
+    -- they are asked before the lists that lie in it
+    function library:wheel_rows(scroll, is_open)
+        insert(wheel.lists, is_open and 1 or #wheel.lists + 1, {scroll = scroll, is_open = is_open})
+    end
+
+    library:connection(uis.InputChanged, function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseWheel then
+            return
+        end
+
+        local point = vec2(input.Position.X, input.Position.Y)
+
+        for _, list in wheel.lists do
+            local scroll = list.scroll
+
+            if (not list.is_open or list.is_open()) and point_in(scroll, point) and on_screen(scroll) then
+                local quick = os.clock() - wheel.last < 0.06
+
+                if wheel.scroll ~= scroll then
+                    wheel_stop()
+                    wheel.scroll = scroll
+                    wheel.now = scroll.CanvasPosition.Y
+                    wheel.goal = wheel.now
+                    wheel.link = run.RenderStepped:Connect(wheel_step)
+                end
+
+                wheel.last = os.clock()
+                wheel.frames = 0
+                wheel.goal -= input.Position.Z * option_slot * (library.ui_scale or 1) * (quick and 2 or 1)
+                return
+            end
+        end
+    end)
 --
 
 -- Reptillian's list box (its Profiles list), used for saved configs: a search tab on top that grows
@@ -8498,6 +8587,8 @@ local clipboard = setclipboard or toclipboard
             AutomaticCanvasSize = Enum.AutomaticSize.Y;
             BackgroundColor3 = rgb(255, 255, 255)
         }); library:apply_theme(items[ "options" ], "accent", "ScrollBarImageColor3");
+
+        library:wheel_rows(items[ "options" ])
 
         library:create( "UIListLayout" , {
             Parent = items[ "options" ];
